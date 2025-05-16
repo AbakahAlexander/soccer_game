@@ -1,43 +1,118 @@
-# Game Design Document
+# Caltech Sunday Soccer League – Game Design Document
 
-## Section 0: Summary
-This section should tell the reader what to expect in the future sections.  In particular, it should contain at least:
-- a working title for your game
-- a list of your team members (and their roles if decided)
-- a "concept statement" of your game ("your game in a tweet")
+---
 
-## Section 1: Gameplay
-This section should address simple questions about how your game works:
-- How does your game progress?
-- What are the win and loss conditions?
-- Are there levels?
-- Are there points?
+## Team Members
 
-This section should also address:
-- **controls** (keyboard? mouse? tongue?)
-- **physics** (how does your game incorporate the physics engine?)
-- **game flow** (what does the game look like from start to end for the player?)
-- **graphics** (will you draw polygons? use sprites? make your own vector graphics?)
+- **Alexander Abakah**
+- **Brendan Lee**
+- **Prince Mutegetsi**
 
-## Section 2: Feature Set
-This section should reduce your game to a set of individual features (remember iterative development?).  Your team should
-assign these features to individual group members and assign each one a priority from one to four (1 = game cannot work without this, 4 = cool but not necessary).
+---
 
-We have gathered together the following list of some example features you might choose to implement:
-- make your own graphics or sprites
-- add sound effects
-- implement a scrolling environment
-- implement a networked/multiplayer game
-- implement 2D parallax (https://en.wikipedia.org/wiki/Parallax)
-- implement rendering of text
-- implement a mouse handler
-- implement an AI for an enemy
-- implement speed-independent friction
-- implement more accurate integration (current implementation uses a trapezoid sum)
-- implement music
+## Game Concept
 
-## Section 3: Timeline
-This section should assign every feature in the previous section to a particular group member and a particular week they will implement it.
+A simulation of the *Caltech Sunday Soccer League. T*his is a 2-player soccer game to mimic the usual Sunday game. To make a bit realistic, we have added some physics simulations. Players select teams, control their squad with keyboard inputs, and compete to score the most goals before time runs out. If tied, team go on penalties knockout until a winner is declared. 
 
-## Section 4: Disaster Recovery
-This section should describe how each member plans to get back on track if they fall behind.  Please take this section seriously.
+---
+
+## Core Features & Development Priorities
+
+### Priority 1: Setup the Game World
+
+| Feature | Assigned To | Week |
+| --- | --- | --- |
+| Create green soccer field with lines | Alexander | Week 1 |
+| Add realistic goal posts | Brendan | Week 1 |
+| Add soccer ball in center | Brendan | Week 1 |
+| Add 12 players (6 per team)  | Prince | Week 1 |
+| Enable random player movement | Prince | Week 1 |
+
+---
+
+### Priority 2: Game Mechanics & Control
+
+| Feature | Assigned To | Week |
+| --- | --- | --- |
+| Game time management | Alexander | Week 1–2 |
+| Player controls (Arrow keys and A, Z, X, S keys) | Prince | Week 2 |
+| Shooting mechanics (long press) | Alexander | Week 2 |
+| Goal detection & scorekeeping | Brendan | Week 2 |
+
+---
+
+### Priority 3: Gameplay Dynamics
+
+| Feature | Assigned To | Week |
+| --- | --- | --- |
+| Collision handling (player-player, player-ball) | Brendan | Week 2 |
+| Ball out-of-bounds + respawn logic for a new ball | Brendan | Week 2 |
+| Automated movement strategy | Alexander | Week 2 |
+| Choosing team and Colors | Prince | Week 2 |
+
+---
+
+### Priority 4: Polish & Expansion
+
+| Feature | Assigned To | Week |
+| --- | --- | --- |
+| Substitute players & player line-up animations | Prince | Week 3 |
+| Add audio effects (crowd, goal, whistle) | Brendan | Week 3 |
+| Penalty shootout logic | Alexander | Week 3 |
+
+---
+
+## User Flow
+
+1. **Team Selection Screen** – Player 1 and Player 2 choose teams and team colors.
+2. **Kickoff** – Players are placed on the field and the game timer starts.
+3. **Match Play** – Players control 6-player teams (with one active player at a time).
+4. **Win Condition** – The team with the highest score when the timer ends wins.
+5. **Tie Condition** – If the game is tied, it enters a penalty shootout round.
+6. **Final Screen** – Winner is announced; scores displayed.
+
+---
+
+## Time & Score Display
+
+- **Timer** displayed top-left, below the scores.
+- **Team Scores** shown at top-left of the screen.
+
+---
+
+## Controls
+
+- **Player 1:** Arrow keys (Left, Right, Up, Down) for movement
+- **Player 2:** Keys (A,Z,S,X) for movement
+- **Shooting:** Long press in any direction triggers a shot
+- **Players auto-switch when ball possession changes (future feature)**
+
+---
+
+## Physics & Movement
+
+- Ball uses velocity with friction.
+- Shooting is direction-sensitive.
+- Random idle movement for non-active players.
+- Autonomous movement of teammates to follow ball direction when out of possession.
+
+---
+
+## Disaster Recovery Plan
+
+| Team Member | Contingency Plan |
+| --- | --- |
+| **Alexander** | Simplify autonomous movement logic and prioritize core shooting physics. Dedicate weekends for catch-up. |
+| **Brendan** | Implement basic bounding box collisions first. Shift sound design to Alexander or Prince if needed. |
+| **Prince** | Focus on basic player movement first. Delay animation logic until core features are done. Shift tasks as needed during team meetings. |
+
+Team meets every two days to rebalance tasks.
+
+---
+
+## Game Assets
+
+- **Field:** Custom drawn image or a field image
+- **Players:** Colored circles or basic 2d circle like objects
+- **Ball:** Circle with black and white colors with physics
+- **Audio:** (crowd noise, kicks, goals, whistle)
