@@ -25,8 +25,8 @@ A simulation of the *Caltech Sunday Soccer League. T*his is a 2-player soccer ga
 | Create green soccer field with lines | Alexander | Week 1 |
 | Add realistic goal posts | Brendan | Week 1 |
 | Add soccer ball in center | Brendan | Week 1 |
-| Add 12 players (6 per team)  | Prince | Week 1 |
-| Enable random player movement | Prince | Week 1 |
+| Add 12 players (6 per team) can use images if possible | Prince | Week 1 |
+| Enable random players movement | Prince | Week 1 |
 
 ---
 
@@ -35,8 +35,8 @@ A simulation of the *Caltech Sunday Soccer League. T*his is a 2-player soccer ga
 | Feature | Assigned To | Week |
 | --- | --- | --- |
 | Game time management | Alexander | Week 1–2 |
-| Player controls (Arrow keys and A, Z, X, S keys) | Prince | Week 2 |
-| Shooting mechanics (long press) | Alexander | Week 2 |
+| Player controls (Arrow keys and A, Z, X, S keys), fault detection. | Prince | Week 2 |
+| Shooting mechanics (long press), free kicks, corner kicks, goal kicks. | Alexander | Week 2 |
 | Goal detection & scorekeeping | Brendan | Week 2 |
 
 ---
@@ -45,8 +45,8 @@ A simulation of the *Caltech Sunday Soccer League. T*his is a 2-player soccer ga
 
 | Feature | Assigned To | Week |
 | --- | --- | --- |
-| Collision handling (player-player, player-ball) | Brendan | Week 2 |
-| Ball out-of-bounds + respawn logic for a new ball | Brendan | Week 2 |
+| Add referee, add way to stop game on referee whistle. | Brendan | Week 2 |
+| Ball out-of-bounds + respawn logic for a new ball, throw ball | Brendan | Week 2 |
 | Automated movement strategy | Alexander | Week 2 |
 | Choosing team and Colors | Prince | Week 2 |
 
@@ -84,6 +84,7 @@ A simulation of the *Caltech Sunday Soccer League. T*his is a 2-player soccer ga
 
 - **Player 1:** Arrow keys (Left, Right, Up, Down) for movement
 - **Player 2:** Keys (A,Z,S,X) for movement
+- We also have keys for tackle, defending(W,E for one player) and (O,P) for the other.
 - **Shooting:** Long press in any direction triggers a shot
 - **Players auto-switch when ball possession changes (future feature)**
 
