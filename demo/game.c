@@ -43,17 +43,24 @@ const char *LOG_PATH = "assets/log.png";
 const char *BACKGROUND_PATH = "assets/frogger-background.png";
 const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
 const char *SOCCER_BALL = "assets/soccer_ball.png";
+const char *BARCA_PATH = "assets/Barca.png";
+const char *REAL_MADRID = "assets/real_madrid.png";
 
 struct state {
   body_t *frog;
   scene_t *scene;
   int16_t points;
-  double time_so_far;
   double time_elapsed;
 
   SDL_Texture *Message;
   SDL_Surface *surfaceMessage;
   SDL_Rect *Message_rect;
+
+  double score_one;
+  double score_two;
+
+  bool game_over;
+  bool is_printed;
 };
 
 body_t *make_obstacle(size_t w, size_t h, vector_t center) {
@@ -185,16 +192,17 @@ void make_logs(state_t *state) {
 SDL_Texture *render_text(SDL_Surface *surfaceMessage, SDL_Rect *Message_rect) {
   SDL_Texture *Message = sdl_get_text_texture(surfaceMessage);
 
-  Message_rect->x = 365;
+  Message_rect->x = 450;
   Message_rect->y = 0;
-  Message_rect->w = 200;
-  Message_rect->h = 100;
+  Message_rect->w = 100;
+  Message_rect->h = 50;
 
   return Message;
 }
 
 state_t *emscripten_init() {
   asset_cache_init();
+  TTF_Init();
   sdl_init(MIN, MAX);
   state_t *state = malloc(sizeof(state_t));
   state->points = 0;
@@ -205,14 +213,23 @@ state_t *emscripten_init() {
   body_set_centroid(froggy, RESET_POS);
   state->frog = froggy;
 
-  state->time_so_far = 0;
+  state->time_elapsed = 0;
+  state->score_one = 0.0;
+  state->score_two = 0.0;
+
+  state->is_printed = false;
+  state->game_over=false;
 
   state->Message_rect = malloc(sizeof(SDL_Rect));
 
   scene_add_body(state->scene, froggy);
 
   // TODO (task 4c): make the asset for the background image
-  asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y, MAX.x, MAX.y));
+  asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
+
+  asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
+
+  asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
 
   // TODO (task 4a): make the asset for the frog image
   asset_make_image_with_body(SOCCER_BALL, state->frog);
@@ -226,8 +243,8 @@ state_t *emscripten_init() {
 }
 
 bool emscripten_main(state_t *state) {
-  double dt = time_since_last_tick();
-  state->time_so_far += dt;
+  if (!state->game_over){
+    double dt = time_since_last_tick();
   state->time_elapsed += dt;
 
   player_wrap_edges(state);
@@ -244,19 +261,58 @@ bool emscripten_main(state_t *state) {
   TTF_Font *Sans = TTF_OpenFont("assets/Roboto-Regular.ttf", 24);
   SDL_Color black = {0, 0, 0};
   char buffer_text[64];
-  sprintf(buffer_text, "Clock: %.0f", state->time_elapsed);
+  char score_one_text[64];
+  char score_two_text[64];
+  sprintf(buffer_text, "Time: %.0f", state->time_elapsed);
+  sprintf(score_one_text, "%.0f", state->score_one);
+  sprintf(score_two_text, "%.0f", state->score_two);
+  
   state->surfaceMessage = TTF_RenderText_Solid(Sans, buffer_text, black);
   state->Message = render_text(state->surfaceMessage, state->Message_rect);
-
   sdl_render_image(state->Message, state->Message_rect);
+
+  if ((int)state->time_elapsed == 3){
+    state->score_one = 1.0;
+  }
+
+  if ((int)state->time_elapsed == 15){
+    state->score_two = 1.0;
+  }
+
+  if ((int)state->time_elapsed == 10){
+
+  }
+
+  if ((int)state->time_elapsed == 20){
+    state->game_over = true;
+  }
+
+  sdl_render_image(render_text(TTF_RenderText_Solid(Sans, score_one_text, black), sdl_get_rect(250, 0, 50, 50)), sdl_get_rect(250, 0, 50, 50));
+
+  sdl_render_image(render_text(TTF_RenderText_Solid(Sans, score_two_text, black), sdl_get_rect(850, 0, 50, 50)), sdl_get_rect(850, 0, 50, 50));
+
   sdl_show();
   scene_tick(state->scene, dt);
-  return false;
+
+  }
+
+  else if (!state->is_printed){
+    printf("Score one: %.0f\n", state->score_one);
+    printf("Score two: %.0f\n", state->score_two);
+    state->is_printed=true;
+  }
+
+  
+  
+  return state->game_over;
 }
 
 void emscripten_free(state_t *state) {
   list_free(asset_get_asset_list());
   scene_free(state->scene);
+  SDL_FreeSurface(state->surfaceMessage);
+  SDL_DestroyTexture(state->Message);
+  free(state->Message_rect);
   asset_cache_destroy();
   free(state);
 }
