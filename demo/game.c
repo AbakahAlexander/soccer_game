@@ -212,7 +212,7 @@ state_t *emscripten_init() {
   scene_add_body(state->scene, froggy);
 
   // TODO (task 4c): make the asset for the background image
-  // asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y, MAX.x, MAX.y));
+  asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y, MAX.x, MAX.y));
 
   // TODO (task 4a): make the asset for the frog image
   asset_make_image_with_body(SOCCER_BALL, state->frog);
