@@ -41,11 +41,19 @@ const size_t BODY_ASSETS = 2;
 const char *FROGGER_PATH = "assets/frogger.png";
 const char *LOG_PATH = "assets/log.png";
 const char *BACKGROUND_PATH = "assets/frogger-background.png";
+const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
+const char *SOCCER_BALL = "assets/soccer_ball.png";
 
 struct state {
   body_t *frog;
   scene_t *scene;
   int16_t points;
+  double time_so_far;
+  double time_elapsed;
+
+  SDL_Texture *Message;
+  SDL_Surface *surfaceMessage;
+  SDL_Rect *Message_rect;
 };
 
 body_t *make_obstacle(size_t w, size_t h, vector_t center) {
@@ -174,6 +182,17 @@ void make_logs(state_t *state) {
   }
 }
 
+SDL_Texture *render_text(SDL_Surface *surfaceMessage, SDL_Rect *Message_rect) {
+  SDL_Texture *Message = sdl_get_text_texture(surfaceMessage);
+
+  Message_rect->x = 365;
+  Message_rect->y = 0;
+  Message_rect->w = 200;
+  Message_rect->h = 100;
+
+  return Message;
+}
+
 state_t *emscripten_init() {
   asset_cache_init();
   sdl_init(MIN, MAX);
@@ -186,13 +205,17 @@ state_t *emscripten_init() {
   body_set_centroid(froggy, RESET_POS);
   state->frog = froggy;
 
+  state->time_so_far = 0;
+
+  state->Message_rect = malloc(sizeof(SDL_Rect));
+
   scene_add_body(state->scene, froggy);
 
   // TODO (task 4c): make the asset for the background image
-  asset_make_image(BACKGROUND_PATH, *sdl_get_rect(MIN.x, MIN.y, MAX.x, MAX.y));
+  // asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y, MAX.x, MAX.y));
 
   // TODO (task 4a): make the asset for the frog image
-  asset_make_image_with_body(FROGGER_PATH, state->frog);
+  asset_make_image_with_body(SOCCER_BALL, state->frog);
 
   
 
@@ -204,6 +227,9 @@ state_t *emscripten_init() {
 
 bool emscripten_main(state_t *state) {
   double dt = time_since_last_tick();
+  state->time_so_far += dt;
+  state->time_elapsed += dt;
+
   player_wrap_edges(state);
   for (int i = 1; i < scene_bodies(state->scene); i++) {
     wrap_edges(scene_get_body(state->scene, i));
@@ -214,6 +240,15 @@ bool emscripten_main(state_t *state) {
   for (size_t i = 0; i < list_size(body_assets); i++) {
     asset_render(list_get(body_assets, i));
   }
+
+  TTF_Font *Sans = TTF_OpenFont("assets/Roboto-Regular.ttf", 24);
+  SDL_Color black = {0, 0, 0};
+  char buffer_text[64];
+  sprintf(buffer_text, "Clock: %.0f", state->time_elapsed);
+  state->surfaceMessage = TTF_RenderText_Solid(Sans, buffer_text, black);
+  state->Message = render_text(state->surfaceMessage, state->Message_rect);
+
+  sdl_render_image(state->Message, state->Message_rect);
   sdl_show();
   scene_tick(state->scene, dt);
   return false;
