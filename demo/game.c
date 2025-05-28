@@ -22,10 +22,10 @@ const double VEL_MULT_PROB = 0.2;
 
 const double OUTER_RADIUS = 15;
 const double INNER_RADIUS = 15;
-const size_t OBSTACLE_HEIGHT = 30;
-const vector_t OBS_WIDTHS = {30, 70};
-const vector_t OBS_SPACING = {120, 350};
-
+const size_t PLAYER_HEIGHT = 30;
+const vector_t PLAYER_WIDTH = {30, 70};
+const vector_t PLAYER_SPACING = {100, 100};
+const size_t PLAYERS_PER_ROW = 2;
 const size_t FROG_NUM_POINTS = 20;
 
 const color_t OBS_COLOR = (color_t){0.2, 0.2, 0.3};
@@ -34,7 +34,8 @@ const color_t FROG_COLOR = (color_t){0.1, 0.9, 0.2};
 // constants to create invaders
 const int16_t H_STEP = 20;
 const int16_t V_STEP = 40;
-const size_t ROWS = 8;
+const size_t ROWS = 3;
+const size_t NUM_PLAYERS = 6;
 
 const size_t BODY_ASSETS = 2;
 
@@ -45,9 +46,12 @@ const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
 const char *SOCCER_BALL = "assets/soccer_ball.png";
 const char *BARCA_PATH = "assets/Barca.png";
 const char *REAL_MADRID = "assets/real_madrid.png";
+const char *PLAYER_OPPOSITE = "assets/players/opposite.png";
+const char *PLAYER_FORWARD = "assets/players/front_direction.png";
+const char *GOAL_POST = "assets/field/goal_post_1.png";
 
 struct state {
-  body_t *frog;
+  body_t *ball;
   scene_t *scene;
   int16_t points;
   double time_elapsed;
@@ -63,7 +67,7 @@ struct state {
   bool is_printed;
 };
 
-body_t *make_obstacle(size_t w, size_t h, vector_t center) {
+body_t *make_player(size_t w, size_t h, vector_t center) {
   list_t *c = list_init(4, free);
   vector_t *v1 = malloc(sizeof(vector_t));
   *v1 = (vector_t){0, 0};
@@ -95,8 +99,8 @@ body_t *make_frog(double outer_radius, double inner_radius, vector_t center) {
                     center.y + outer_radius * sin(angle)};
     list_add(c, v);
   }
-  body_t *froggy = body_init(c, 1, FROG_COLOR);
-  return froggy;
+  body_t *ball = body_init(c, 1, FROG_COLOR);
+  return ball;
 }
 
 void wrap_edges(body_t *body) {
@@ -130,7 +134,7 @@ void player_wrap_edges(state_t *state) {
 }
 
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
-  body_t *froggy = scene_get_body(state->scene, 0);
+  body_t *ball = scene_get_body(state->scene, 0);
   vector_t translation = (vector_t){0, 0};
   if (type == KEY_PRESSED && type != KEY_RELEASED) {
     switch (key) {
@@ -144,13 +148,13 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
       translation.y = V_STEP;
       break;
     case DOWN_ARROW:
-      if (body_get_centroid(froggy).y > START_POS.y) {
+      if (body_get_centroid(ball).y > START_POS.y) {
         translation.y = -V_STEP;
       }
       break;
     }
-    vector_t new_centroid = vec_add(body_get_centroid(froggy), translation);
-    body_set_centroid(froggy, new_centroid);
+    vector_t new_centroid = vec_add(body_get_centroid(ball), translation);
+    body_set_centroid(ball, new_centroid);
   }
 }
 
@@ -158,34 +162,17 @@ double rand_double(double low, double high) {
   return (high - low) * rand() / RAND_MAX + low;
 }
 
-void make_logs(state_t *state) {
-  body_t *froggy = state->frog;
-  for (size_t r = 3; r < ROWS + 3; r++) {
-    double cx = 0;
-    double cy = r * V_STEP + body_get_centroid(froggy).y;
-    double multiplier = 0;
-    if (r % 2 == 0) {
-      multiplier = 1;
-    } else {
-      multiplier = -1;
-    }
-    if ((double)rand() / RAND_MAX < VEL_MULT_PROB) {
-      multiplier *= EXTRA_VEL_MULT;
-    }
-    while (cx < MAX.x) {
-      double w = rand_double(OBS_WIDTHS.x, OBS_WIDTHS.y);
-      body_t *obstacle = make_obstacle(w, OBSTACLE_HEIGHT, (vector_t){cx, cy});
-      cx += w + rand_double(OBS_SPACING.x, OBS_SPACING.y);
-
-      body_set_velocity(obstacle, vec_multiply(multiplier, BASE_OBJ_VEL));
-      scene_add_body(state->scene, obstacle);
-
-      create_collision(state->scene, froggy, obstacle, reset_user_handler, NULL,
-                       0, NULL);
-
-      // TODO (task 4a): make the asset for the log image
-      asset_make_image_with_body(LOG_PATH, obstacle);
-    }
+void create_team(state_t *state, double start_x, bool is_opposite, int direction) {
+  const char *image = is_opposite ? PLAYER_OPPOSITE : PLAYER_FORWARD;
+  for(size_t i = 0; i < NUM_PLAYERS; i++){
+    double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
+    size_t row = i / PLAYERS_PER_ROW;
+    size_t col = i % PLAYERS_PER_ROW;
+    double x = start_x + direction  *(col * PLAYER_SPACING.x);
+    double y = 150 + (PLAYER_SPACING.y * row);
+    body_t *player = make_player(w, PLAYER_HEIGHT, (vector_t){x,y});
+    scene_add_body(state->scene, player);
+    asset_make_image_with_body(image, player);
   }
 }
 
@@ -209,9 +196,9 @@ state_t *emscripten_init() {
   srand(time(NULL));
   state->scene = scene_init();
 
-  body_t *froggy = make_frog(OUTER_RADIUS, INNER_RADIUS, VEC_ZERO);
-  body_set_centroid(froggy, RESET_POS);
-  state->frog = froggy;
+  body_t *ball = make_frog(OUTER_RADIUS, INNER_RADIUS, VEC_ZERO);
+  body_set_centroid(ball, RESET_POS);
+  state->ball = ball;
 
   state->time_elapsed = 0;
   state->score_one = 0.0;
@@ -222,7 +209,7 @@ state_t *emscripten_init() {
 
   state->Message_rect = malloc(sizeof(SDL_Rect));
 
-  scene_add_body(state->scene, froggy);
+  scene_add_body(state->scene, ball);
 
   // TODO (task 4c): make the asset for the background image
   asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
@@ -230,14 +217,14 @@ state_t *emscripten_init() {
   asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
 
   asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
+  asset_make_image(GOAL_POST, *sdl_get_rect(40, 200, 150, 70));
+  // asset_make_image(PLAYER_OPPOSITE, *sdl_get_rect(700, 200, 80, 70));
 
   // TODO (task 4a): make the asset for the frog image
-  asset_make_image_with_body(SOCCER_BALL, state->frog);
+  asset_make_image_with_body(SOCCER_BALL, state->ball);
 
-  
-
-  make_logs(state);
-
+  create_team(state, 100, true, 1);
+  create_team(state, 750, false, -1);
   sdl_on_key((key_handler_t)on_key);
   return state;
 }
