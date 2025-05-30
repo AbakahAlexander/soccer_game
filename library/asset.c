@@ -51,7 +51,6 @@ static asset_t *asset_init(asset_type_t ty, SDL_Rect bounding_box) {
 }
 
 void asset_make_image_with_body(const char *filepath, body_t *body) {
-  // TODO: implement this!
   SDL_Rect *rect = sdl_get_rect(0, 0,
     5, 5);
   asset_t *new_asset = asset_init(ASSET_IMAGE, *rect);
