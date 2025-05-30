@@ -51,6 +51,23 @@ const char *TEAM_ONE_SPRITE = "assets/players/opposite.png";
 const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
 const char *GOAL_POST = "assets/field/goal_post_1.png";
 
+
+/**
+ * Enum representing the ID of a team.
+ */
+ typedef enum {
+  TEAM_ONE,
+  TEAM_TWO
+} team_id_t;
+
+/**
+ * Struct to hold player information, including their body and team.
+ */
+ typedef struct {
+  body_t *player_body;  // Pointer to the player's body
+  team_id_t team;       // Which team the player belongs to
+} player_info_t;
+
 struct state {
   body_t *ball;
   scene_t *scene;
@@ -67,23 +84,10 @@ struct state {
 
   bool game_over;
   bool is_printed;
+
+  player_info_t *active_one;
+  player_info_t *active_two;
 };
-
-/**
- * Enum representing the ID of a team.
- */
-typedef enum {
-    TEAM_ONE,
-    TEAM_TWO
-} team_id_t;
-
-/**
- * Struct to hold player information, including their body and team.
- */
-typedef struct {
-    body_t *player_body;  // Pointer to the player's body
-    team_id_t team;       // Which team the player belongs to
-} player_info_t;
 
 
 
@@ -136,66 +140,89 @@ void create_team(scene_t *scene, list_t *team_list, double start_x, team_id_t te
     }
 }
 
-void handle_team_controls(char key, key_event_type_t type, list_t *team_players) {
-    for (size_t i = 0; i < list_size(team_players); i++) {
-        player_info_t *info = list_get(team_players, i);
-        vector_t velocity = body_get_velocity(info->player_body);
-        if (type == KEY_PRESSED) {
-            if(info->team == TEAM_ONE){
-                switch (key)
-                {
-                case 'a':
-                    velocity.x = -100;
-                    break;
-                case 'd':
-                    velocity.x = 100;
-                    break;
-                case 'w':
-                    velocity.y = -100;
-                    break;
-                case 's':
-                    velocity.y = 100;
-                    break;
-                default:
-                    printf("You are pressing a wrong key\n");
-                    break;
-                }
-            }else if (info->team == TEAM_TWO){
-                switch (key)
-                {
-                case LEFT_ARROW:
-                    velocity.x = -100;
-                    break;
-                case RIGHT_ARROW:
-                    velocity.x = 100;
-                    break;
-                case UP_ARROW:
-                    velocity.y = 100;
-                    break;
-                case DOWN_ARROW:
-                    velocity.y = -100;
-                    break;
-                default:
-                    printf("You are pressing a wrong key\n");
-                    break;
-            } } else{
-                printf("Error with switching teams\n");
-            }
-        } else if (type == KEY_RELEASED) {
-            switch (info->team) {
-            case TEAM_ONE:
-                if (key == 'a' || key == 'd') velocity.x = 0;
-                if (key == 'w' || key == 's') velocity.y = 0;
-                break;
-            case TEAM_TWO:
-                if (key == LEFT_ARROW || key == RIGHT_ARROW) velocity.x = 0;
-                if (key == UP_ARROW || key == DOWN_ARROW)    velocity.y = 0;
-                break;
-            }
-        }
+void handle_team_controls(char key, key_event_type_t type, state_t *state) {
+  player_info_t *target = NULL;
 
-        body_set_velocity(info->player_body, velocity);
+  if (key == 'a' || key == 'd' || key == 'w' || key == 's') {
+    target = state->active_one;          
+  } else if (key == LEFT_ARROW || key == RIGHT_ARROW ||
+            key == UP_ARROW   || key == DOWN_ARROW) {
+      target = state->active_two;          
+  } else {
+      return;                               
+  }
+  if (target == NULL) return; 
+
+  vector_t player_vel = body_get_velocity(target->player_body);
+
+  if (type == KEY_PRESSED) {
+    switch (key) {
+    case 'a':  case LEFT_ARROW:  player_vel.x = -100; break;
+    case 'd':  case RIGHT_ARROW: player_vel.x =  100; break;
+    case 'w':  case UP_ARROW:    player_vel.y =  100; break;
+    case 's':  case DOWN_ARROW:  player_vel.y = -100; break;
     }
+    } 
+    
+    else if (type == KEY_RELEASED) {
+        switch (key) {
+        case 'a': case 'd': case LEFT_ARROW: case RIGHT_ARROW:
+            player_vel.x = 0; break;
+        case 'w': case 's': case UP_ARROW: case DOWN_ARROW:
+            player_vel.y = 0; break;
+        }
+    }
+    body_set_velocity(target->player_body, player_vel);
+
+
+}
+
+/*
+* Calculates distance between each player and ball.
+*
+**/
+static double distance_between(vector_t player, vector_t ball) {
+  vector_t dist = {player.x - ball.x, player.y - ball.y};
+  return sqrt(dist.x * dist.x + dist.y * dist.y);
+}
+
+/*
+* Updates which player is currently active
+*
+*/
+static void update_active_players(state_t *state) {
+  player_info_t *prev_one = state->active_one;
+  player_info_t *prev_two = state->active_two;
+
+  player_info_t *new_one  = NULL;
+  player_info_t *new_two  = NULL;
+  double best_one = __DBL_MAX__, best_two = __DBL_MAX__;
+
+  vector_t ball_c = body_get_centroid(state->ball);
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+      player_info_t *info = list_get(state->team_players, i);
+      double d = distance_between(ball_c,
+                                  body_get_centroid(info->player_body));
+
+      if (info->team == TEAM_ONE && d < best_one) {
+          best_one = d;
+          new_one  = info;
+      } else if (info->team == TEAM_TWO && d < best_two) {
+          best_two = d;
+          new_two  = info;
+      }
+  }
+
+  if (prev_one && prev_one != new_one) {
+      body_set_velocity(prev_one->player_body, VEC_ZERO);
+  }
+  if (prev_two && prev_two != new_two) {
+      body_set_velocity(prev_two->player_body, VEC_ZERO);
+  }
+
+  state->active_one = new_one;
+  state->active_two = new_two;
 }
 
 
@@ -244,7 +271,7 @@ void player_wrap_edges(state_t *state) {
 }
 
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
-   handle_team_controls(key, type, state->team_players);
+    handle_team_controls(key, type, state);
 }
 
 SDL_Texture *render_text(SDL_Surface *surfaceMessage, SDL_Rect *Message_rect) {
@@ -275,6 +302,10 @@ state_t *emscripten_init() {
   state->score_one = 0.0;
   state->score_two = 0.0;
 
+  state->active_one = NULL;
+  state->active_two = NULL;
+
+
   state->is_printed = false;
   state->game_over=false;
 
@@ -303,6 +334,7 @@ state_t *emscripten_init() {
 bool emscripten_main(state_t *state) {
   if (!state->game_over){
     double dt = time_since_last_tick();
+    update_active_players(state);
   state->time_elapsed += dt;
 
   player_wrap_edges(state);
