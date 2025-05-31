@@ -76,8 +76,6 @@ void asset_make_image(const char *filepath, SDL_Rect bounding_box) {
 
 void asset_make_text(const char *filepath, SDL_Rect bounding_box,
                      const char *text, color_t color) {
-  // TODO: copy over your code from project05 and add the asset to the asset
-  // list
   asset_t *new_asset = asset_init(ASSET_TEXT, bounding_box);
   text_asset_t *new_text_asset = (text_asset_t *)new_asset;
   new_text_asset->font = asset_cache_obj_get_or_create(ASSET_TEXT, filepath);
