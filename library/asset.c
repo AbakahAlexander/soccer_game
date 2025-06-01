@@ -51,37 +51,28 @@ static asset_t *asset_init(asset_type_t ty, SDL_Rect bounding_box) {
 }
 
 void asset_make_image_with_body(const char *filepath, body_t *body) {
-  SDL_Rect *rect = sdl_get_rect(0, 0,
-    5, 5);
-  asset_t *new_asset = asset_init(ASSET_IMAGE, *rect);
-  image_asset_t *new_image_asset = (image_asset_t *)new_asset;
-  new_image_asset->texture =
-      asset_cache_obj_get_or_create(ASSET_IMAGE, filepath);
-  new_image_asset->body = body;
-  list_add(ASSET_LIST, &new_image_asset->base);
-  
+  // This is an arbitrary sdl rect.
+  SDL_Rect *box = sdl_get_rect(10, 10, 10, 10);
+  image_asset_t *asset = (image_asset_t *)asset_init(ASSET_IMAGE, *box);
+  asset->texture = asset_cache_obj_get_or_create(ASSET_IMAGE, filepath);
+  asset->body = body;
+  list_add(ASSET_LIST, &asset->base);
 }
 
-
 void asset_make_image(const char *filepath, SDL_Rect bounding_box) {
-  // TODO: copy over your code from project05 and add the asset to the asset
-  // list
-  asset_t *new_asset = asset_init(ASSET_IMAGE, bounding_box);
-  image_asset_t *new_image_asset = (image_asset_t *)new_asset;
-  new_image_asset->texture =
-      asset_cache_obj_get_or_create(ASSET_IMAGE, filepath);
-  new_image_asset->body = NULL;
-  list_add(ASSET_LIST, &new_image_asset->base);
+  image_asset_t *asset = (image_asset_t *)asset_init(ASSET_IMAGE, bounding_box);
+  asset->texture = asset_cache_obj_get_or_create(ASSET_IMAGE, filepath);
+  asset->body = NULL;
+  list_add(ASSET_LIST, &asset->base);
 }
 
 void asset_make_text(const char *filepath, SDL_Rect bounding_box,
                      const char *text, color_t color) {
-  asset_t *new_asset = asset_init(ASSET_TEXT, bounding_box);
-  text_asset_t *new_text_asset = (text_asset_t *)new_asset;
-  new_text_asset->font = asset_cache_obj_get_or_create(ASSET_TEXT, filepath);
-  new_text_asset->text = text;
-  new_text_asset->color = color;
-  list_add(ASSET_LIST, &new_text_asset->base);
+  text_asset_t *asset = (text_asset_t *)asset_init(ASSET_TEXT, bounding_box);
+  asset->font = asset_cache_obj_get_or_create(ASSET_TEXT, filepath);
+  asset->text = text;
+  asset->color = color;
+  list_add(ASSET_LIST, &asset->base);
 }
 
 void asset_reset_asset_list() {
@@ -94,40 +85,40 @@ void asset_reset_asset_list() {
 list_t *asset_get_asset_list() { return ASSET_LIST; }
 
 void asset_remove_body(body_t *body) {
-  // TODO: implement this!
-  for (size_t i=0; i < list_size(ASSET_LIST); i++){
+  for (size_t i = 0; i < list_size(ASSET_LIST); i++) {
     image_asset_t *asset = (image_asset_t *)list_get(ASSET_LIST, i);
-
-    if (asset->base.type == ASSET_IMAGE && body == asset->body){
-        list_remove(ASSET_LIST, i);
-        asset_destroy(&asset->base);
+    if (asset->base.type == ASSET_IMAGE && body == asset->body) {
+      list_remove(ASSET_LIST, i);
+      asset_destroy(&asset->base);
     }
   }
 }
+SDL_Color color_to_sdl_color(color_t color) {
+  SDL_Color sdl_color = {.r = color.red * 255,
+                         .g = color.green * 255,
+                         .b = color.blue * 255,
+                         .a = 255};
+  return sdl_color;
+}
 
 void asset_render(asset_t *asset) {
-  // TODO: copy over your code from project05
   if (asset->type == ASSET_IMAGE) {
-    image_asset_t *image = (image_asset_t *)asset;
-    if (image->body){
-      SDL_Rect bounding_box = sdl_get_body_bounding_box(image->body);
-      sdl_render_image(image->texture, &bounding_box);
+    image_asset_t *img = (image_asset_t *)asset;
+    if (img->body) {
+      SDL_Rect box = sdl_get_body_bounding_box(img->body);
+      sdl_render_image(img->texture, &box);
+    } else {
+      sdl_render_image(img->texture, &img->base.bounding_box);
     }
-    else {
-      sdl_render_image(image->texture, &image->base.bounding_box);
-    }
-  
   }
-
-  else if (asset->type == ASSET_TEXT) {
-    text_asset_t *text = (text_asset_t *)asset;
-    SDL_Color color = {text->color.red, text->color.green, text->color.blue};
-    SDL_Surface *surfaceMessage =
-        TTF_RenderText_Solid(text->font, text->text, color);
-    SDL_Texture *Message = sdl_get_text_texture(surfaceMessage);
-    sdl_render_image(Message, &text->base.bounding_box);
-    SDL_FreeSurface(surfaceMessage);
-    SDL_DestroyTexture(Message);
+  if (asset->type == ASSET_TEXT) {
+    text_asset_t *txt = (text_asset_t *)asset;
+    SDL_Surface *surf_msg = TTF_RenderText_Solid(
+        txt->font, txt->text, color_to_sdl_color(txt->color));
+    SDL_Texture *msg = sdl_get_text_texture(surf_msg);
+    sdl_render_image(msg, &txt->base.bounding_box);
+    SDL_FreeSurface(surf_msg);
+    SDL_DestroyTexture(msg);
   }
 }
 
