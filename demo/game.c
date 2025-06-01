@@ -99,6 +99,7 @@ typedef enum {
 
 struct state {
   body_t *ball;
+  body_t *referee;
   scene_t *scene;
   int16_t points;
   double time_elapsed;
@@ -174,10 +175,11 @@ void create_team(scene_t *scene, list_t *team_list, double start_x, team_id_t te
     }
 }
 
-void create_ref(scene_t *scene){
+body_t  *create_ref(scene_t *scene){
     body_t *ref = make_player(30,30, (vector_t){500, 100});
     scene_add_body(scene, ref);
     asset_make_image_with_body(REF_IMG,ref);
+    return ref;
 }
 
 void choose_team_screen (state_t *state){
@@ -562,6 +564,8 @@ static void shoot_ball(state_t *state)
 }
 
 
+
+
 body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
   center.y += inner_radius;
   list_t *c = list_init(BALL_NUM_POINTS, free);
@@ -603,6 +607,29 @@ void reset_user_handler(body_t *body1, body_t *body2, vector_t axis, void *aux,
   reset_user(body1);
 }
 
+void create_ref_movement(state_t *state){
+    if(state->referee == NULL || state->ball_holder == NULL){
+      return;
+    }
+    body_t *b_holder = state->ball_holder->player_body;
+
+    vector_t holder_c = body_get_centroid(b_holder);
+    vector_t holder_v = body_get_velocity(b_holder);
+    double h_speed = sqrt(holder_v.x * holder_v.x + holder_v.y * holder_v.y);
+    if(h_speed == 0){
+      return;
+    }
+
+    vector_t unit_v = (vector_t){holder_v.x / h_speed, holder_v.y / h_speed};
+    double  behind_distance = 100.0;
+    vector_t ref_to_ball = {
+      holder_c.x - unit_v.x * behind_distance,
+      holder_c.y - unit_v.y * behind_distance
+    };
+    wrap_edges(state->referee);
+    body_set_centroid(state->referee,ref_to_ball);
+}
+
 void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
     if(state->stage == TEAM_SELECTION && type == KEY_PRESSED){
         if(!state->team1_selected){
@@ -621,12 +648,11 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
             if(state->team1_selected && state->team2_selected){
                 state->stage = GAME_STARTED;
                 asset_reset_asset_list();
-               
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
                 asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
                 asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
                 asset_make_image_with_body(SOCCER_BALL, state->ball);
-                create_ref(state->scene);
+                state->referee = create_ref(state->scene);
                 state->team_players = list_init(NUM_PLAYERS * 2, free);
                 create_team(state->scene, state->team_players, 100, TEAM_ONE, true);
                 create_team(state->scene, state->team_players, 750, TEAM_TWO, false);
@@ -701,6 +727,7 @@ state_t *emscripten_init() {
   state->active_two = NULL;
   state->ball_holder = NULL;
   state->pass_target = NULL;
+  state->referee = NULL;
 
 
   state->is_printed = false;
@@ -735,7 +762,9 @@ bool emscripten_main(state_t *state) {
                double dt = time_since_last_tick();
     update_active_players(state);
     maybe_grab_ball(state);    
-    maybe_complete_pass(state);   
+    maybe_complete_pass(state);  
+    // sometimes a player can't pass ball, still figuring out how to fix
+    create_ref_movement(state); 
     if (state->ball_holder){
       body_set_centroid(state->ball,
         body_get_centroid(state->ball_holder->player_body));
