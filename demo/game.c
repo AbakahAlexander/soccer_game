@@ -60,6 +60,7 @@ const char *TEAM_ONE_SPRITE = "assets/players/opposite.png";
 const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
 const char *GOAL_POST = "assets/field/goal_post_1.png";
 const char *TEAM_ROASTER_IMG = "assets/teams/roaster_img.png";
+const char *REF_IMG = "assets/ref-img.png";
 
 const char *team_roaster[NUM_TEAMS] = {
    "BEAVER BALLERS",
@@ -172,6 +173,12 @@ void create_team(scene_t *scene, list_t *team_list, double start_x, team_id_t te
     }
 }
 
+void create_ref(scene_t *scene){
+    body_t *ref = make_player(30,30, (vector_t){500, 100});
+    scene_add_body(scene, ref);
+    asset_make_image_with_body(REF_IMG,ref);
+}
+
 void choose_team_screen (state_t *state){
      SDL_Rect *txt_rect = sdl_get_rect(300,
                                         10, 300, 40);
@@ -193,15 +200,15 @@ void choose_team_screen (state_t *state){
         sprintf(selected2, "Player 2: %s", team_roaster[state->team2]);
         asset_make_text(fontpath, *sdl_get_rect(50, 10, 250, 30), selected2, BLUE);
     }
-    size_t start_y = 120;
+    // size_t start_y = 120;
     for(size_t i = 0; i < NUM_TEAMS; i++){
         if((state->team1_selected || i == state->team1) && (state->team2_selected || i == state->team2) ){
             continue;
         }
-        char remaining_team[128];
+        char remaining_team[64];
          sprintf(remaining_team, "[%d]: %s", i + 1, team_roaster[i]);
-         asset_make_text(fontpath, *sdl_get_rect(800, start_y, 300,30), remaining_team, BLUE);
-         start_y += 35;
+        //  asset_make_text(fontpath, *sdl_get_rect(800, start_y, 300,30), remaining_team, BLUE);
+        //  start_y += 35;
     }
 
 } 
@@ -523,7 +530,9 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
                 asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
                 asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
+                asset_make_image(REF_IMG, *sdl_get_rect(500, 260, 20, 40));
                 asset_make_image_with_body(SOCCER_BALL, state->ball);
+                create_ref(state->scene);
                 state->team_players = list_init(NUM_PLAYERS * 2, free);
                 create_team(state->scene, state->team_players, 100, TEAM_ONE, true);
                 create_team(state->scene, state->team_players, 750, TEAM_TWO, false);
@@ -601,7 +610,7 @@ state_t *emscripten_init() {
 }
 
 bool emscripten_main(state_t *state) {
-
+ sdl_clear();
     switch (state->stage) {
         case TEAM_SELECTION: {
             asset_reset_asset_list();  
@@ -630,7 +639,7 @@ bool emscripten_main(state_t *state) {
 
 
    state->time_elapsed += dt;
-       sdl_clear();
+      
 
                 for (int i = 1; i < scene_bodies(state->scene); i++) {
                     wrap_edges(scene_get_body(state->scene, i));
