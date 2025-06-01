@@ -10,6 +10,7 @@
 #include "collision.h"
 #include "forces.h"
 #include "sdl_wrapper.h"
+#include "vector.h"
 
 const color_t BLUE = (color_t){0, 0, 1};
 const vector_t MIN = {0, 0};
@@ -350,16 +351,18 @@ static void kick_ball(state_t *state, double speed) {
   if (!state->ball_holder) return;   
 
   body_t *pbody = state->ball_holder->player_body;
+  vector_t raw_v = body_get_velocity(pbody);
   vector_t dir  = unit(body_get_velocity(pbody));  
 
-  if (fabs(dir.x) < 0.001 && fabs(dir.y) < 0.001) {
-      if (state->ball_holder->team == TEAM_ONE){
-        dir.x = 1;
-      }
-      else{
-        dir.x = -1;
-      }
-  }
+  if (fabs(raw_v.x) < 0.001 && fabs(raw_v.y) < 0.001) {
+    if (state->ball_holder->team == TEAM_ONE) {
+        dir = (vector_t){1, 0};
+    } else {
+        dir = (vector_t){-1, 0};
+    }
+} else {
+    dir = unit(raw_v);
+}
 
   body_set_velocity(state->ball, (vector_t){dir.x*speed, dir.y*speed});
   vector_t bc = body_get_centroid(state->ball);
@@ -370,31 +373,123 @@ static void kick_ball(state_t *state, double speed) {
 }
 
 static void maybe_grab_ball(state_t *state) {
-  if (state->ball_holder) return; 
-
-  vector_t bv = body_get_velocity(state->ball);
-  if (fabs(bv.x) > CATCHABLE_SPEED || fabs(bv.y) > CATCHABLE_SPEED) {
-    return;}
-
+  vector_t ball_v = body_get_velocity(state->ball);
   vector_t ball_c = body_get_centroid(state->ball);
+
+  if (state->ball_holder) {
+    player_info_t *current = state->ball_holder;
+    team_id_t their_team = current->team;
+    player_info_t *opponent_candidate = NULL;
+
+    if (their_team == TEAM_ONE){
+      opponent_candidate = state->active_two;
+    }
+    else{
+      opponent_candidate = state->active_one;
+    }
+
+    if (fabs(ball_v.x) > CATCHABLE_SPEED || fabs(ball_v.y) > CATCHABLE_SPEED) {
+      return;
+    }
+
+    if (opponent_candidate != NULL) {
+      vector_t opp_c = body_get_centroid(opponent_candidate->player_body);
+      double d = distance_between(ball_c, opp_c);
+
+      if (d < POSSESSION_RADIUS) {
+        vector_t holder_vel = body_get_velocity(current->player_body);
+        double holder_speed = sqrt(holder_vel.x * holder_vel.x +
+                                   holder_vel.y * holder_vel.y);
+
+        if (holder_speed == 0.0) {
+          vector_t holder_c = body_get_centroid(current->player_body);
+          vector_t q_c = opp_c;
+          double center_dist = distance_between(holder_c, q_c);
+          if (center_dist < 1e-6) {
+            //freekick detected
+            q_c.x += 1.0;
+            center_dist = 1.0;
+          }
+          vector_t push_dir = {
+            (q_c.x - holder_c.x) / center_dist,
+            (q_c.y - holder_c.y) / center_dist
+          };
+          const double FREE_KICK_GAP = POSSESSION_RADIUS + 50.0;
+          vector_t new_q_pos = {
+            holder_c.x + push_dir.x * FREE_KICK_GAP,
+            holder_c.y + push_dir.y * FREE_KICK_GAP
+          };
+          body_set_centroid(opponent_candidate->player_body, new_q_pos);
+
+          body_set_centroid(state->ball, holder_c);
+          body_set_velocity(state->ball, (vector_t){0, 0});
+          return;
+        }
+
+
+
+        player_info_t *old_holder = state->ball_holder;
+        state->ball_holder = opponent_candidate;
+        vector_t new_holder_c = body_get_centroid(opponent_candidate->player_body);
+        vector_t old_c = body_get_centroid(old_holder->player_body);
+
+        vector_t dir = (vector_t){
+          old_c.x - new_holder_c.x,
+          old_c.y - new_holder_c.y
+        };
+        dir = unit(dir); 
+        vector_t pushed_pos = (vector_t){
+          new_holder_c.x + dir.x * (POSSESSION_RADIUS + 5.0),
+          new_holder_c.y + dir.y * (POSSESSION_RADIUS + 5.0)
+        };
+        body_set_centroid(old_holder->player_body, pushed_pos);
+
+        body_set_centroid(state->ball, opp_c);
+        body_set_velocity(state->ball, VEC_ZERO);
+        return;  
+          }
+    }
+
+    vector_t holder_c = body_get_centroid(current->player_body);
+    body_set_centroid(state->ball, holder_c);
+    body_set_velocity(state->ball, VEC_ZERO);
+    return;
+  }
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *p = list_get(state->team_players, i);
+    if (!p) continue;
+
+    vector_t pc = body_get_centroid(p->player_body);
+    double  d  = distance_between(ball_c, pc);
+
+    if (d < POSSESSION_RADIUS) {
+        state->ball_holder = p;
+        body_set_centroid(state->ball, pc);
+        body_set_velocity(state->ball, VEC_ZERO);
+        break; 
+    }
+}
+
+  if (fabs(ball_v.x) > CATCHABLE_SPEED || fabs(ball_v.y) > CATCHABLE_SPEED) {
+    return;
+  }
 
   player_info_t *candidates[2] = { state->active_one, state->active_two };
 
   for (int k = 0; k < 2; k++) {
-      player_info_t *p = candidates[k];
-      if (!p) {
-        continue;
-      }
-
-      vector_t pc = body_get_centroid(p->player_body);
-      if (distance_between(ball_c, pc) < POSSESSION_RADIUS) {
-          state->ball_holder = p;           
-          body_set_centroid(state->ball, pc);  
-          body_set_velocity(state->ball, VEC_ZERO);
-          break;
-      }
+    player_info_t *p = candidates[k];
+    if (!p) continue;
+    vector_t pc = body_get_centroid(p->player_body);
+    if (distance_between(ball_c, pc) < POSSESSION_RADIUS) {
+      state->ball_holder = p;
+      body_set_centroid(state->ball, pc);
+      body_set_velocity(state->ball, VEC_ZERO);
+      break;
+    }
   }
 }
+
 
 
 static player_info_t *nearest_teammate_in_range(state_t *state, player_info_t *kicker){
@@ -545,12 +640,22 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     if(state->stage == TEAM_SELECTION){
         handle_team_selection_key(state, key, type);
+        return;
     }else{
        
-    if (type != KEY_PRESSED || !state->ball_holder) {
-      return;
+      if (type == KEY_RELEASED) {
+        handle_team_controls(key, type, state);
+        return;
     }
-    handle_team_controls(key, type, state);
+
+    if (type == KEY_PRESSED) {
+        if (!state->ball_holder) {
+            return;
+        }
+
+        handle_team_controls(key, type, state);
+    
+    
     team_id_t team = state->ball_holder->team;
     if (team == TEAM_ONE) {
         if (key == 'z')       pass_ball(state);
@@ -559,7 +664,8 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     else {
         if (key == 'm')       pass_ball(state);
         else if (key == 'n')  shoot_ball(state);
-    }
+    }}
+  
 
 }
 }
@@ -610,7 +716,7 @@ state_t *emscripten_init() {
 }
 
 bool emscripten_main(state_t *state) {
- sdl_clear();
+    sdl_clear();
     switch (state->stage) {
         case TEAM_SELECTION: {
             asset_reset_asset_list();  
