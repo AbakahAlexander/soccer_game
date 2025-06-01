@@ -716,7 +716,7 @@ state_t *emscripten_init() {
 }
 
 bool emscripten_main(state_t *state) {
- sdl_clear();
+    sdl_clear();
     switch (state->stage) {
         case TEAM_SELECTION: {
             asset_reset_asset_list();  
