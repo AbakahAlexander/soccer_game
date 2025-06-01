@@ -92,7 +92,7 @@ typedef enum {
   LINE_UP,
   GAME_STARTED,
   GAME_OVER,
-
+  PENALTIES
 } game_state_t;
 
 
@@ -134,10 +134,23 @@ struct state {
   bool game_over;
   bool is_printed;
 
+  double free_kick_timer;
+
   player_info_t *active_one;
   player_info_t *active_two;
   player_info_t *ball_holder; 
   player_info_t *pass_target;
+
+  team_id_t    last_touch;
+
+  bool         in_penalties;     
+  int          penalty_round;     
+  int          penalty_score_one; 
+  int          penalty_score_two; 
+  bool         next_shooter_is_one; 
+  size_t       shooter_index;    
+
+  bool want_penalty_kick;
 };
 
 
@@ -224,7 +237,7 @@ void choose_team_screen (state_t *state){
             continue;
         }
         char remaining_team[64];
-         sprintf(remaining_team, "[%d]: %s", i + 1, team_roaster[i]);
+        sprintf(remaining_team, "[%zu]: %s", i + 1, team_roaster[i]);
         //  asset_make_text(fontpath, *sdl_get_rect(800, start_y, 300,30), remaining_team, BLUE);
         //  start_y += 35;
     }
@@ -365,29 +378,41 @@ static vector_t unit(vector_t v) {
 }
 
 static void kick_ball(state_t *state, double speed) {
-  if (!state->ball_holder) return;   
+  if (!state->ball_holder) return;
 
   body_t *pbody = state->ball_holder->player_body;
   vector_t raw_v = body_get_velocity(pbody);
-  vector_t dir  = unit(body_get_velocity(pbody));  
+  vector_t dir;
 
-  if (fabs(raw_v.x) < 0.001 && fabs(raw_v.y) < 0.001) {
-    if (state->ball_holder->team == TEAM_ONE) {
-        dir = (vector_t){1, 0};
-    } else {
-        dir = (vector_t){-1, 0};
-    }
-} else {
-    dir = unit(raw_v);
+  if (state->in_penalties) {
+    double tilt = 0.0;
+    if (raw_v.y >  0.001) tilt =  0.2;
+    if (raw_v.y < -0.001) tilt = -0.2;
+
+     double base_x = -1.0;
+    dir = unit((vector_t){ base_x, tilt });
 }
+  else if (fabs(raw_v.x) > 0.001 || fabs(raw_v.y) > 0.001) {
+      dir = unit(raw_v);
+  }
+  else {
+      if (state->ball_holder->team == TEAM_ONE) dir = (vector_t){ 1, 0 };
+      else                                      dir = (vector_t){ -1, 0 };
+  }
 
-  body_set_velocity(state->ball, (vector_t){dir.x*speed, dir.y*speed});
+  state->last_touch = state->ball_holder->team;
+
+  body_set_velocity(state->ball, (vector_t){ dir.x * speed,
+                                             dir.y * speed });
   vector_t bc = body_get_centroid(state->ball);
-  bc.x += dir.x * POSSESSION_RADIUS;  
+  bc.x += dir.x * POSSESSION_RADIUS;
   bc.y += dir.y * POSSESSION_RADIUS;
   body_set_centroid(state->ball, bc);
-  state->ball_holder = NULL;           
+
+  state->ball_holder = NULL;
 }
+
+
 
 static void maybe_grab_ball(state_t *state) {
   vector_t ball_v = body_get_velocity(state->ball);
@@ -418,12 +443,17 @@ static void maybe_grab_ball(state_t *state) {
         double holder_speed = sqrt(holder_vel.x * holder_vel.x +
                                    holder_vel.y * holder_vel.y);
 
-        if (holder_speed == 0.0) {
+        if (holder_speed < 1e-6) {
+
+          //freekick detected
+          state->free_kick_timer = 3.0;
+
+          body_set_velocity(opponent_candidate->player_body, VEC_ZERO);
+          
           vector_t holder_c = body_get_centroid(current->player_body);
           vector_t q_c = opp_c;
           double center_dist = distance_between(holder_c, q_c);
           if (center_dist < 1e-6) {
-            //freekick detected
             q_c.x += 1.0;
             center_dist = 1.0;
           }
@@ -672,6 +702,7 @@ void handle_create_assets(state_t *state){
 }
 
 void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
+
     if(state->stage == TEAM_SELECTION && type == KEY_PRESSED){
         if(!state->team1_selected){
             if(key >= '1' && key <= '5'){
@@ -701,8 +732,227 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
 }
 
 
+bool check_penalty_winner(state_t *state) {
+  int rounds_done = state->penalty_round;    
+  int score_one   = state->penalty_score_one;
+  int score_two   = state->penalty_score_two;
+
+  if (rounds_done < 6) {
+    int kicks_one = (rounds_done + 1) / 2; 
+    int kicks_two = rounds_done / 2; 
+    int remain_one = 3 - kicks_one;
+    int remain_two = 3 - kicks_two;
+
+    int diff = score_one - score_two;
+    if (diff > remain_two)  return true;
+    if (-diff > remain_one) return true;
+
+    return false;
+  }
+
+  if (rounds_done == 6) {
+    if (score_one != score_two) {
+      return true;
+    }
+    return false;
+  }
+
+  if (rounds_done > 6 && (rounds_done % 2 == 0)) {
+    if (score_one != score_two) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+void pick_next_shooter(state_t *state) {
+  size_t n = list_size(state->team_players);
+  const double PENALTY_X = 500;
+  const double TOTAL_HEIGHT = 300;
+  const double TOP_Y = 250 - TOTAL_HEIGHT/2;
+  const double SPACING = TOTAL_HEIGHT / (n - 1);
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *info = list_get(state->team_players, i);
+    vector_t p = body_get_centroid(info->player_body);
+    p.x = PENALTY_X;
+    p.y = TOP_Y + i * SPACING;
+    body_set_centroid(info->player_body, p);
+    body_set_velocity(info->player_body, VEC_ZERO);
+  }
+
+  size_t start = state->shooter_index + 1;
+  for (size_t k = 0; k < n; k++) {
+    size_t idx = (start + k) % n;
+    player_info_t *cand = list_get(state->team_players, idx);
+    if ((state->next_shooter_is_one && cand->team == TEAM_ONE) ||
+        (!state->next_shooter_is_one && cand->team == TEAM_TWO)) {
+      state->shooter_index = idx;
+      break;
+    }
+  }
+
+  player_info_t *shooter_info = list_get(state->team_players, state->shooter_index);
+  body_t *shooter = shooter_info->player_body;
+
+  body_set_centroid(shooter, (vector_t){ 130, 200 });
+  body_set_velocity(shooter, VEC_ZERO);
+
+  body_set_centroid(state->ball, (vector_t){ 130, 200 });
+  body_set_velocity(state->ball, VEC_ZERO);
+
+  if (shooter_info->team == TEAM_ONE)  state->active_one = shooter_info;
+  else                                  state->active_two = shooter_info;
+
+  state->ball_holder = shooter_info;
+}
+
+
+
+void setup_penalty_shootout(state_t *state) {
+  size_t n = list_size(state->team_players);
+  const double PENALTY_X = 500;
+
+  const double TOTAL_HEIGHT = 300; 
+  const double TOP_Y = 250 - TOTAL_HEIGHT/2;
+  const double SPACING = TOTAL_HEIGHT / (n - 1);
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *info = list_get(state->team_players, i);
+    vector_t p = body_get_centroid(info->player_body);
+    p.x = PENALTY_X;
+    p.y = TOP_Y + i * SPACING;
+    body_set_centroid(info->player_body, p);
+    body_set_velocity(info->player_body, VEC_ZERO);
+  }
+
+  state->next_shooter_is_one = true;
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *cand = list_get(state->team_players, i);
+    if (cand->team == TEAM_ONE) {
+      state->shooter_index = i;
+      break;
+    }
+  }
+
+  {
+    player_info_t *shooter_info = list_get(state->team_players, state->shooter_index);
+    body_t *shooter_body = shooter_info->player_body;
+
+    body_set_centroid(shooter_body, (vector_t){ 130, 200 });
+    body_set_velocity(shooter_body, VEC_ZERO);
+  }
+
+  body_set_centroid(state->ball, (vector_t){ 130, 200 });
+  body_set_velocity(state->ball, VEC_ZERO);
+
+  state->penalty_round     = 0;
+  state->penalty_score_one = 0;
+  state->penalty_score_two = 0;
+}
+
+static void place_corner_kick_for_team_two(state_t *state) {
+  vector_t bc = body_get_centroid(state->ball);
+  double corner_y = (bc.y < 250 ? 0 : 500);
+  vector_t corner = { 0, corner_y };
+
+  body_set_centroid(state->ball, corner);
+  body_set_velocity(state->ball, VEC_ZERO);
+  state->ball_holder = NULL;
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_TWO) {
+          body_set_centroid(p->player_body, corner);
+          body_set_velocity(p->player_body, VEC_ZERO);
+          state->active_two = p; 
+          break;
+      }
+  }
+
+  int placed = 0;
+  for (size_t i = 0; i < list_size(state->team_players) && placed < 2; i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_TWO && p != state->active_two) {
+          double yy = 175 + placed * 75;
+          body_set_centroid(p->player_body, (vector_t){ 50, yy });
+          body_set_velocity(p->player_body, VEC_ZERO);
+          placed++;
+      }
+  }
+}
+
+static void place_corner_kick_for_team_one(state_t *state) {
+  vector_t bc = body_get_centroid(state->ball);
+  double corner_y = (bc.y < 250 ? 0 : 500);
+  vector_t corner = { 1000, corner_y }; 
+
+  body_set_centroid(state->ball, corner);
+  body_set_velocity(state->ball, VEC_ZERO);
+  state->ball_holder = NULL;
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_ONE) {
+          body_set_centroid(p->player_body, corner);
+          body_set_velocity(p->player_body, VEC_ZERO);
+          state->active_one = p;
+          break;
+      }
+  }
+
+  int placed = 0;
+  for (size_t i = 0; i < list_size(state->team_players) && placed < 2; i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_ONE && p != state->active_one) {
+          double yy = 175 + placed * 75;
+          body_set_centroid(p->player_body, (vector_t){ 950, yy });
+          body_set_velocity(p->player_body, VEC_ZERO);
+          placed++;
+      }
+  }
+}
+
+static void place_goal_kick_for_team_two(state_t *state) {
+  vector_t pen = { 870, 200 };
+  body_set_centroid(state->ball, pen);
+  body_set_velocity(state->ball, VEC_ZERO);
+  state->ball_holder = NULL;
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_TWO) {
+          body_set_centroid(p->player_body, pen);
+          body_set_velocity(p->player_body, VEC_ZERO);
+          state->active_two = p;
+          break;
+      }
+  }
+}
+
+static void place_goal_kick_for_team_one(state_t *state) {
+  vector_t pen = { 130, 200 };
+  body_set_centroid(state->ball, pen);
+  body_set_velocity(state->ball, VEC_ZERO);
+  state->ball_holder = NULL;
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+      player_info_t *p = list_get(state->team_players, i);
+      if (p->team == TEAM_ONE) {
+          body_set_centroid(p->player_body, pen);
+          body_set_velocity(p->player_body, VEC_ZERO);
+          state->active_one = p;
+          break;
+      }
+  }
+}
+
 
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
+  if (state->free_kick_timer > 0.0) {
+    return;
+  }
     if(state->stage == TEAM_SELECTION){
         handle_team_selection_key(state, key, type);
         return;
@@ -780,9 +1030,21 @@ state_t *emscripten_init() {
   state->pass_target = NULL;
   state->referee = NULL;
 
+  state->free_kick_timer = 0.0;
 
   state->is_printed = false;
   state->game_over=false;
+
+  state->in_penalties       = false;
+  state->penalty_round      = 0;
+  state->penalty_score_one  = 0;
+  state->penalty_score_two  = 0;
+  state->next_shooter_is_one = true;
+  state->shooter_index      = 0; 
+
+  state->want_penalty_kick = false;
+
+  state->last_touch = TEAM_ONE;
 
   state->Message_rect = malloc(sizeof(SDL_Rect));
 
@@ -792,22 +1054,26 @@ state_t *emscripten_init() {
   return state;
 }
 
+
 bool emscripten_main(state_t *state) {
-    sdl_clear();
-    switch (state->stage) {
-        case TEAM_SELECTION: {
-            asset_reset_asset_list();  
-            choose_team_screen(state);
+  sdl_clear();
+  double dt = time_since_last_tick();
+  state->time_elapsed += dt;
 
-            list_t *assets = asset_get_asset_list();
-            for (size_t i = 0; i < list_size(assets); i++) {
-                asset_render(list_get(assets, i));
-            }
+  switch (state->stage) {
+      case TEAM_SELECTION: {
+          asset_reset_asset_list();
+          choose_team_screen(state);
 
-            sdl_show();
-            return false; 
-        }
-        case LINE_UP:{
+          list_t *assets = asset_get_asset_list();
+          for (size_t i = 0; i < list_size(assets); i++) {
+              asset_render(list_get(assets, i));
+          }
+          sdl_show();
+          return false;
+      }
+
+       case LINE_UP:{
             list_t *assets = asset_get_asset_list();
             for (size_t i = 0; i < list_size(assets); i++) {
                 asset_render(list_get(assets, i));
@@ -817,84 +1083,242 @@ bool emscripten_main(state_t *state) {
             return false;
         }
 
-        case GAME_STARTED: {
-            if (!state->game_over) {
-               double dt = time_since_last_tick();
-    update_active_players(state);
-    maybe_grab_ball(state);    
-    maybe_complete_pass(state);  
-    // sometimes a player can't pass ball, still figuring out how to fix
-    create_ref_movement(state); 
-    if (state->ball_holder){
-      body_set_centroid(state->ball,
-        body_get_centroid(state->ball_holder->player_body));
-    }
-        
 
+      case GAME_STARTED: {
+          if (!state->game_over) {
+              // --- 1) Check for 20-second timeout ---
+              if (state->time_elapsed >= 20.0) {
+                  state->game_over = true;
+                  state->stage = GAME_OVER;
+                  // You could print final scores here if desired:
+                  printf("Time's up! Final: %.0f – %.0f\n",
+                         state->score_one, state->score_two);
+                  return false;
+              }
 
-   state->time_elapsed += dt;
-      
+              // --- 2) During a free-kick timeout we skip physics but still draw ---
+              if (state->free_kick_timer > 0.0) {
+                  state->free_kick_timer -= dt;
+                  if (state->free_kick_timer < 0.0) {
+                      state->free_kick_timer = 0.0;
+                  }
 
-                for (int i = 1; i < scene_bodies(state->scene); i++) {
-                    wrap_edges(scene_get_body(state->scene, i));
-                }
+                  // Draw all bodies (players + ball):
+                  list_t *body_assets = asset_get_asset_list();
+                  for (size_t i = 0; i < list_size(body_assets); i++) {
+                      asset_render(list_get(body_assets, i));
+                  }
 
-                list_t *body_assets = asset_get_asset_list();
-                for (size_t i = 0; i < list_size(body_assets); i++) {
-                    asset_render(list_get(body_assets, i));
-                }
-                TTF_Font *Sans = TTF_OpenFont(fontpath, 24);
-                SDL_Color black = {0, 0, 0};
-                char buffer_text[64];
-                char score_one_text[64];
-                char score_two_text[64];
+                  // Draw timer + scores at top
+                  TTF_Font *Sans = TTF_OpenFont(fontpath, 24);
+                  SDL_Color black = {0, 0, 0};
+                  char timer_text[64];
+                  char score_one_text[64];
+                  char score_two_text[64];
 
-                sprintf(buffer_text, "Time: %.0f", state->time_elapsed);
-                sprintf(score_one_text, "%.0f", state->score_one);
-                sprintf(score_two_text, "%.0f", state->score_two);
+                  sprintf(timer_text, "Time: %.0f", state->time_elapsed);
+                  sprintf(score_one_text, "%.0f", state->score_one);
+                  sprintf(score_two_text, "%.0f", state->score_two);
 
-                state->surfaceMessage = TTF_RenderText_Solid(Sans, buffer_text, black);
-                state->Message = render_text(state->surfaceMessage, state->Message_rect);
-                sdl_render_image(state->Message, state->Message_rect);
-                if ((int)state->time_elapsed == 3) {
-                    state->score_one = 1.0;
-                }
+                  state->surfaceMessage = TTF_RenderText_Solid(Sans, timer_text, black);
+                  state->Message = render_text(state->surfaceMessage, state->Message_rect);
+                  sdl_render_image(state->Message, state->Message_rect);
 
-                if ((int)state->time_elapsed == 15) {
-                    state->score_two = 1.0;
-                }
+                  sdl_render_image(
+                    render_text(
+                      TTF_RenderText_Solid(Sans, score_one_text, black),
+                      sdl_get_rect(250, 0, 50, 50)
+                    ),
+                    sdl_get_rect(250, 0, 50, 50)
+                  );
+                  sdl_render_image(
+                    render_text(
+                      TTF_RenderText_Solid(Sans, score_two_text, black),
+                      sdl_get_rect(850, 0, 50, 50)
+                    ),
+                    sdl_get_rect(850, 0, 50, 50)
+                  );
 
-                if ((int)state->time_elapsed == 20) {
-                    state->game_over = true;
-                    state->stage = GAME_OVER;
-                }
-                sdl_render_image(render_text(
-                                     TTF_RenderText_Solid(Sans, score_one_text, black),
-                                     sdl_get_rect(250, 0, 50, 50)),
-                                 sdl_get_rect(250, 0, 50, 50));
+                  sdl_show();
+                  return false;
+              }
 
-                sdl_render_image(render_text(
-                                     TTF_RenderText_Solid(Sans, score_two_text, black),
-                                     sdl_get_rect(850, 0, 50, 50)),
-                                 sdl_get_rect(850, 0, 50, 50));
+              // --- 3) Normal play: update players/ball, draw bodies, advance physics ---
+              update_active_players(state);
+              maybe_grab_ball(state);
+              maybe_complete_pass(state);
+              if (state->ball_holder) {
+                  body_set_centroid(
+                    state->ball,
+                    body_get_centroid(state->ball_holder->player_body)
+                  );
+              }
 
-                sdl_show();
-                scene_tick(state->scene, dt);
-            }
-            return false;  
-        }
+               create_ref_movement(state); 
 
-        case GAME_OVER: {
-            if (!state->is_printed) {
-                printf("Score one: %.0f\n", state->score_one);
-                printf("Score two: %.0f\n", state->score_two);
-                state->is_printed = true;
-            }
-            return true;
-        }
+              // Draw all bodies before physics step
+              list_t *body_assets = asset_get_asset_list();
+              for (size_t i = 0; i < list_size(body_assets); i++) {
+                  asset_render(list_get(body_assets, i));
+              }
 
-        return false;}
+              // Advance physics by dt
+              scene_tick(state->scene, dt);
+
+              // --- 4) Handle out-of-bounds / goals / corners / goal-kicks ---
+              {
+                  vector_t bc = body_get_centroid(state->ball);
+
+                  // Left edge
+                  if (bc.x < 0) {
+                      bool in_left_goal = (bc.y > 180 && bc.y < 240);
+                      if (in_left_goal) {
+                          state->score_two += 1;
+                          printf("GOAL! Team Two now %.0f – %.0f\n",
+                                 state->score_one, state->score_two);
+                          // Reset ball to center
+                          body_set_centroid(state->ball, (vector_t){500, 250});
+                          body_set_velocity(state->ball, (vector_t){0, 0});
+                          state->ball_holder = NULL;
+                      } else {
+                          if (state->last_touch == TEAM_ONE) {
+                              place_corner_kick_for_team_two(state);
+                          } else {
+                              place_goal_kick_for_team_one(state);
+                          }
+                      }
+                  }
+                  // Right edge
+                  else if (bc.x > 1000) {
+                      bool in_right_goal = (bc.y > 180 && bc.y < 240);
+                      if (in_right_goal) {
+                          state->score_one += 1;
+                          printf("GOAL! Team One now %.0f – %.0f\n",
+                                 state->score_one, state->score_two);
+                          // Reset ball to center
+                          body_set_centroid(state->ball, (vector_t){500, 250});
+                          body_set_velocity(state->ball, (vector_t){0, 0});
+                          state->ball_holder = NULL;
+                      } else {
+                          if (state->last_touch == TEAM_TWO) {
+                              place_corner_kick_for_team_one(state);
+                          } else {
+                              place_goal_kick_for_team_two(state);
+                          }
+                      }
+                  }
+              }
+
+              // --- 5) Draw timer + scores each frame ---
+              TTF_Font *Sans2 = TTF_OpenFont(fontpath, 24);
+              SDL_Color black2 = {0, 0, 0};
+              char timer_text2[64];
+              char score_one_text2[64];
+              char score_two_text2[64];
+
+              sprintf(timer_text2, "Time: %.0f", state->time_elapsed);
+              sprintf(score_one_text2, "%.0f", state->score_one);
+              sprintf(score_two_text2, "%.0f", state->score_two);
+
+              // Draw timer
+              SDL_Surface *surfTimer = TTF_RenderText_Solid(Sans2, timer_text2, black2);
+              SDL_Texture *texTimer = render_text(surfTimer, state->Message_rect);
+              sdl_render_image(texTimer, state->Message_rect);
+
+              // Draw scores
+              sdl_render_image(
+                render_text(
+                  TTF_RenderText_Solid(Sans2, score_one_text2, black2),
+                  sdl_get_rect(250, 0, 50, 50)
+                ),
+                sdl_get_rect(250, 0, 50, 50)
+              );
+              sdl_render_image(
+                render_text(
+                  TTF_RenderText_Solid(Sans2, score_two_text2, black2),
+                  sdl_get_rect(850, 0, 50, 50)
+                ),
+                sdl_get_rect(850, 0, 50, 50)
+              );
+
+              sdl_show();
+          }
+          return false;
+      }
+
+      case GAME_OVER: {
+          if (!state->is_printed) {
+              printf("Score one: %.0f\n", state->score_one);
+              printf("Score two: %.0f\n", state->score_two);
+              state->is_printed = true;
+          }
+          if (state->score_one == state->score_two && !state->in_penalties) {
+              state->stage = PENALTIES;
+              state->in_penalties = true;
+              setup_penalty_shootout(state);
+              return false;
+          }
+          return true;
+      }
+
+      case PENALTIES: {
+          list_t *body_assets = asset_get_asset_list();
+          for (size_t i = 0; i < list_size(body_assets); i++) {
+              asset_render(list_get(body_assets, i));
+          }
+
+          {
+              TTF_Font *Sans3 = TTF_OpenFont(fontpath, 24);
+              SDL_Color black3 = {0, 0, 0};
+              char text[64];
+              sprintf(text, "PEN: %d - %d",
+                      state->penalty_score_one, state->penalty_score_two);
+              SDL_Surface *surf = TTF_RenderText_Solid(Sans3, text, black3);
+              SDL_Texture *tex = render_text(surf, state->Message_rect);
+              sdl_render_image(tex, state->Message_rect);
+          }
+
+          vector_t v = body_get_velocity(state->ball);
+          if (fabs(v.x) < 1e-3 && fabs(v.y) < 1e-3) {
+              if (state->want_penalty_kick) {
+                  body_set_velocity(state->ball, (vector_t){SHOOT_SPEED, 0});
+                  state->want_penalty_kick = false;
+              }
+          } else {
+              scene_tick(state->scene, dt);
+              vector_t bc = body_get_centroid(state->ball);
+              if (bc.x < 20) {
+                  if (bc.y > 0 && bc.y < 500) {
+                      if (state->next_shooter_is_one) {
+                          state->penalty_score_one++;
+                      } else {
+                          state->penalty_score_two++;
+                      }
+                  }
+                  state->penalty_round++;
+                  bool done = check_penalty_winner(state);
+                  if (done) {
+                      state->in_penalties = false;
+                      state->stage = GAME_OVER;
+                      state->is_printed = false;
+                      return false;
+                  }
+                  state->next_shooter_is_one = !state->next_shooter_is_one;
+                  pick_next_shooter(state);
+              }
+          }
+          sdl_show();
+          return false;
+      }
+  }
+
+  return false;
 }
+
+
+
+
+
 
 
 void emscripten_free(state_t *state) {
