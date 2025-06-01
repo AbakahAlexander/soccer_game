@@ -625,7 +625,6 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
                 asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
                 asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
-                asset_make_image(REF_IMG, *sdl_get_rect(500, 260, 20, 40));
                 asset_make_image_with_body(SOCCER_BALL, state->ball);
                 create_ref(state->scene);
                 state->team_players = list_init(NUM_PLAYERS * 2, free);
