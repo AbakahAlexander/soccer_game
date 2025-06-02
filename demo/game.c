@@ -34,7 +34,7 @@ static const double POSSESSION_RADIUS = 22.0;
 static const double PASS_SPEED  = 250; 
 static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED   = 40.0; 
-static const double PASS_SEARCH_RADIUS = 300.0;
+static const double PASS_SEARCH_RADIUS = 1000.0;
 
 const color_t PLAYER_COLOR = (color_t){0.2, 0.2, 0.3};
 const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
