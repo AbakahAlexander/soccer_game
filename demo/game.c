@@ -175,33 +175,55 @@ body_t *make_player(size_t w, size_t h, vector_t center) {
     return player;
 }
 
-void create_team(scene_t *scene, list_t *team_list, double start_x, team_id_t team, bool center_on_ball, char *sprite_path) {
+void create_team(scene_t *scene, list_t *team_list, team_id_t team, char *sprite_path) {
     int direction = (team == TEAM_ONE) ? 1 : -1;
-
     for (size_t i = 0; i < NUM_PLAYERS; i++) {
         double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
         size_t row = i / PLAYERS_PER_ROW;
         size_t col = i % PLAYERS_PER_ROW;
-        double x = start_x + direction * (col * PLAYER_SPACING.x);
-        double y;
-
-        if (center_on_ball && i < 2) {
-            y = (i == 0) ? 190 : 235;
-            x = 500;
-        } else {
-            y = 150 + (PLAYER_SPACING.y * row);
-        }
-
+        double x = direction * (col * PLAYER_SPACING.x);
+        double y = 150 + (PLAYER_SPACING.y * row);
         body_t *player = make_player(w, PLAYER_HEIGHT, (vector_t){x, y});
         scene_add_body(scene, player);
         asset_make_image_with_body(sprite_path, player);
-
         player_info_t *info = malloc(sizeof(player_info_t));
         info->player_body = player;
         info->team = team;
         list_add(team_list, info);
     }
 }
+
+void create_positions(state_t *state, double start_x, team_id_t team){
+   double inital_y = 150.0;
+    size_t idx = 0; 
+    size_t center_players = 0;
+ for(size_t i = 0; i < list_size(state->team_players); i++){
+      player_info_t *info = list_get(state->team_players, i);
+     if(info->team != team){
+      continue;
+     }
+     vector_t position;
+     if(team == TEAM_ONE && center_players < 2){
+       position = (vector_t) {
+        .x = 500,
+        .y = inital_y + center_players * PLAYER_SPACING.y
+     };
+     center_players++;
+     }else{
+      size_t row = idx / PLAYERS_PER_ROW;
+     size_t col = idx % PLAYERS_PER_ROW;
+        position = (vector_t) {
+          .x = start_x + col * PLAYER_SPACING.x,
+          .y = inital_y + row * PLAYER_SPACING.y
+     };
+     }
+     body_set_centroid(info->player_body,position);
+     body_set_velocity(info->player_body,VEC_ZERO);
+     idx++;
+  }
+}
+
+
 
 body_t  *create_ref(scene_t *scene){
     body_t *ref = make_player(30,30, (vector_t){500, 100});
@@ -671,7 +693,7 @@ void create_ref_movement(state_t *state){
       holder_c.x - unit_v.x * behind_distance,
       holder_c.y - unit_v.y * behind_distance
     };
-    wrap_edges(state->referee);
+    // wrap_edges(state->referee);
     body_set_centroid(state->referee,ref_to_ball);
 }
 
@@ -694,7 +716,7 @@ void team_linup(state_t *state){
 }
 
 void handle_create_assets(state_t *state){
- asset_reset_asset_list();
+                asset_reset_asset_list();
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
                 asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
                 asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
@@ -722,8 +744,8 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
                 handle_create_assets(state);
                 state->referee = create_ref(state->scene);
                 state->team_players = list_init(NUM_PLAYERS * 2, free);
-                create_team(state->scene, state->team_players, 0.0, TEAM_ONE, true, team_forward[state->team1]);
-                create_team(state->scene, state->team_players, 0.0, TEAM_TWO, false,team_opponent[state->team2]);
+                create_team(state->scene, state->team_players, TEAM_ONE, team_forward[state->team1]);
+                create_team(state->scene, state->team_players, TEAM_TWO,team_opponent[state->team2]);
                 team_linup(state);
             }
         }
@@ -949,6 +971,7 @@ static void place_goal_kick_for_team_one(state_t *state) {
 }
 
 
+
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
   if (state->free_kick_timer > 0.0) {
     return;
@@ -960,11 +983,9 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
 
     if(state->stage == LINE_UP && type == KEY_PRESSED && key == '\r'){
       state->stage = GAME_STARTED;
-      handle_create_assets(state);
       body_set_centroid(state->referee,(vector_t){500,100});
-      asset_make_image_with_body(REF_IMG,state->referee);
-      create_team(state->scene, state->team_players, 100.0, TEAM_ONE, true, team_forward[state->team1]);
-      create_team(state->scene, state->team_players, 750.0, TEAM_TWO, false,team_opponent[state->team2]);
+      create_positions(state,150,state->team1);
+      create_positions(state,750,state->team2);
       return;
     }
 
