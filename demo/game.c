@@ -34,7 +34,7 @@ static const double POSSESSION_RADIUS = 22.0;
 static const double PASS_SPEED  = 250; 
 static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED   = 40.0; 
-static const double PASS_SEARCH_RADIUS = 300.0;
+static const double PASS_SEARCH_RADIUS = 1000.0;
 
 const color_t PLAYER_COLOR = (color_t){0.2, 0.2, 0.3};
 const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
@@ -71,10 +71,25 @@ const char *team_roaster[NUM_TEAMS] = {
     "TED LASSO"
 };
 
+const char *team_forward[NUM_TEAMS] = {
+   "assets/players/beaver_sprite_forw.png",
+   "assets/players/rlc_sprite_forw.png",
+   "assets/players/front_direction.png",
+   "assets/players/rlc_sprite_forw.png",
+   "assets/players/beaver_sprite_forw.png",
+};
+const char *team_opponent[NUM_TEAMS] = {
+   "assets/players/beaver_sprite_opp.png",
+   "assets/players/rlc_sprite_opp.png",
+   "assets/players/opposite.png",
+   "assets/players/rlc_sprite_opp.png",
+   "assets/players/beaver_sprite_opp.png",
+};
 const char *fontpath = "assets/Roboto-Regular.ttf";
 
 typedef enum {
   TEAM_SELECTION,
+  LINE_UP,
   GAME_STARTED,
   GAME_OVER,
   PENALTIES
@@ -100,6 +115,7 @@ typedef enum {
 
 struct state {
   body_t *ball;
+  body_t *referee;
   scene_t *scene;
   int16_t points;
   double time_elapsed;
@@ -213,6 +229,7 @@ body_t  *create_ref(scene_t *scene){
     body_t *ref = make_player(30,30, (vector_t){500, 100});
     scene_add_body(scene, ref);
     asset_make_image_with_body(REF_IMG,ref);
+    return ref;
 }
 
 void choose_team_screen (state_t *state){
@@ -614,6 +631,8 @@ static void shoot_ball(state_t *state)
 }
 
 
+
+
 body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
   center.y += inner_radius;
   list_t *c = list_init(BALL_NUM_POINTS, free);
@@ -721,14 +740,9 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
             }
         }else if(key == SPACE_BAR){
             if(state->team1_selected && state->team2_selected){
-                state->stage = GAME_STARTED;
-                asset_reset_asset_list();
-               
-                asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
-                asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
-                asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
-                asset_make_image_with_body(SOCCER_BALL, state->ball);
-                create_ref(state->scene);
+                state->stage = LINE_UP;
+                handle_create_assets(state);
+                state->referee = create_ref(state->scene);
                 state->team_players = list_init(NUM_PLAYERS * 2, free);
                 create_team(state->scene, state->team_players, TEAM_ONE, team_forward[state->team1]);
                 create_team(state->scene, state->team_players, TEAM_TWO,team_opponent[state->team2]);
@@ -962,46 +976,48 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
   if (state->free_kick_timer > 0.0) {
     return;
   }
-    if(state->stage == TEAM_SELECTION){
-        handle_team_selection_key(state, key, type);
-        return;
-    }
 
-    if(state->stage == LINE_UP && type == KEY_PRESSED && key == '\r'){
-      state->stage = GAME_STARTED;
-      body_set_centroid(state->referee,(vector_t){500,100});
-      create_positions(state,150,state->team1);
-      create_positions(state,750,state->team2);
+  if (state->stage == TEAM_SELECTION) {
+    handle_team_selection_key(state, key, type);
+    return;
+  }
+  if (state->stage == LINE_UP && type == KEY_PRESSED && key == '\r') {
+    state->stage = GAME_STARTED;
+    body_set_centroid(state->referee, (vector_t){500,100});
+    create_positions(state, 150, state->team1);
+    create_positions(state, 750, state->team2);
+    return;
+  }
+
+  if (type == KEY_PRESSED || type == KEY_RELEASED) {
+    handle_team_controls(key, type, state);
+  }
+
+  if (state->stage == GAME_STARTED && type == KEY_PRESSED) {
+    if (!state->ball_holder) {
       return;
     }
-
-    if(state->stage == GAME_STARTED){
-   if (type == KEY_RELEASED) {
-        handle_team_controls(key, type, state);
-        return;
-    }
-
-    if (type == KEY_PRESSED) {
-        if (!state->ball_holder) {
-            return;
-        }
-
-        handle_team_controls(key, type, state);
-    
-    
     team_id_t team = state->ball_holder->team;
     if (team == TEAM_ONE) {
-        if (key == 'z')       pass_ball(state);
-        else if (key == 'x')  shoot_ball(state);
+      if (key == 'z')      pass_ball(state);
+      else if (key == 'x') shoot_ball(state);
+    } else {
+      if (key == 'm')      pass_ball(state);
+      else if (key == 'n') shoot_ball(state);
     }
-    else {
-        if (key == 'm')       pass_ball(state);
-        else if (key == 'n')  shoot_ball(state);
-    }}
-  
+    return;
+  }
 
+  if (state->stage == PENALTIES && type == KEY_PRESSED) {
+    if (state->next_shooter_is_one && key == 'x') {
+      state->want_penalty_kick = true;
+    } else if (!state->next_shooter_is_one && key == 'n') {
+      state->want_penalty_kick = true;
+    }
+    return;
+  }
 }
-}
+
 
 SDL_Texture *render_text(SDL_Surface *surfaceMessage, SDL_Rect *Message_rect) {
   SDL_Texture *Message = sdl_get_text_texture(surfaceMessage);
@@ -1035,6 +1051,7 @@ state_t *emscripten_init() {
   state->active_two = NULL;
   state->ball_holder = NULL;
   state->pass_target = NULL;
+  state->referee = NULL;
 
   state->free_kick_timer = 0.0;
 
@@ -1078,6 +1095,17 @@ bool emscripten_main(state_t *state) {
           sdl_show();
           return false;
       }
+
+       case LINE_UP:{
+            list_t *assets = asset_get_asset_list();
+            for (size_t i = 0; i < list_size(assets); i++) {
+                asset_render(list_get(assets, i));
+            }
+
+            sdl_show();
+            return false;
+        }
+
 
       case GAME_STARTED: {
           if (!state->game_over) {
@@ -1148,6 +1176,8 @@ bool emscripten_main(state_t *state) {
                     body_get_centroid(state->ball_holder->player_body)
                   );
               }
+
+               create_ref_movement(state); 
 
               // Draw all bodies before physics step
               list_t *body_assets = asset_get_asset_list();
@@ -1274,7 +1304,7 @@ bool emscripten_main(state_t *state) {
           vector_t v = body_get_velocity(state->ball);
           if (fabs(v.x) < 1e-3 && fabs(v.y) < 1e-3) {
               if (state->want_penalty_kick) {
-                  body_set_velocity(state->ball, (vector_t){SHOOT_SPEED, 0});
+                  kick_ball(state, SHOOT_SPEED);
                   state->want_penalty_kick = false;
               }
           } else {
