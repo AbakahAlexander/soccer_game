@@ -143,6 +143,8 @@ struct state {
 
   team_id_t    last_touch;
 
+  vector_t last_move;
+
   bool         in_penalties;     
   int          penalty_round;     
   int          penalty_score_one; 
@@ -269,77 +271,74 @@ void choose_team_screen (state_t *state){
 void handle_team_controls(char key, key_event_type_t type, state_t *state) {
   player_info_t *target = NULL;
   if (key == 'a' || key == 'd' || key == 'w' || key == 's') {
-    target = state->active_one;          
+      target = state->active_one;
   } else if (key == LEFT_ARROW || key == RIGHT_ARROW ||
-            key == UP_ARROW   || key == DOWN_ARROW) {
-      target = state->active_two;          
+             key == UP_ARROW   || key == DOWN_ARROW) {
+      target = state->active_two;
   } else {
-      return;                               
+      return;
   }
-  if (target == NULL) {
-    return;} 
+  if (!target) return;
 
   vector_t player_vel = body_get_velocity(target->player_body);
 
   if (type == KEY_PRESSED) {
-    switch (key) {
-    case 'a':  
-      player_vel.x = -100;
-      break;
-    case LEFT_ARROW:  
-      player_vel.x = -100; 
-      break;
-    case 'd':  
-      player_vel.x =  100; 
-      break;
-    
-    case RIGHT_ARROW: 
-      player_vel.x =  100; 
-      break;
-    case 'w':  
-      player_vel.y =  100; 
-      break;
-    case UP_ARROW:    
-      player_vel.y =  100; 
-      break;
-    case 's':  
-      player_vel.y = -100; 
-      break;
-    case DOWN_ARROW:  
-      player_vel.y = -100; 
-      break;
-    }
+      switch (key) {
+          case 'a':
+              player_vel.x = -100;
+              state->last_move = (vector_t){-1, 0};
+              break;
+          case 'd':
+              player_vel.x =  100;
+              state->last_move = (vector_t){ 1, 0};
+              break;
+          case 'w':
+              player_vel.y =  100;
+              state->last_move = (vector_t){ 0, 1};
+              break;
+          case 's':
+              player_vel.y = -100;
+              state->last_move = (vector_t){ 0,-1};
+              break;
+
+          case LEFT_ARROW:
+              player_vel.x = -100;
+              state->last_move = (vector_t){-1, 0};
+              break;
+          case RIGHT_ARROW:
+              player_vel.x =  100;
+              state->last_move = (vector_t){ 1, 0};
+              break;
+          case UP_ARROW:
+              player_vel.y =  100;
+              state->last_move = (vector_t){ 0, 1};
+              break;
+          case DOWN_ARROW:
+              player_vel.y = -100;
+              state->last_move = (vector_t){ 0,-1};
+              break;
+      }
+  }
+  else if (type == KEY_RELEASED) {
+      switch (key) {
+          case 'a':
+          case 'd':
+          case LEFT_ARROW:
+          case RIGHT_ARROW:
+              player_vel.x = 0;
+              break;
+          case 'w':
+          case 's':
+          case UP_ARROW:
+          case DOWN_ARROW:
+              player_vel.y = 0;
+              break;
+      }
+  }
+
+  body_set_velocity(target->player_body, player_vel);
 }
 
-    
-    else if (type == KEY_RELEASED) {
-        switch (key) {
-        case 'a': 
-          player_vel.x = 0; 
-          break;
-        case 'd': 
-          player_vel.x = 0; 
-          break;
-        case LEFT_ARROW: 
-          player_vel.x = 0; 
-          break;
-        case RIGHT_ARROW:
-            player_vel.x = 0; 
-            break;
-        case 'w': 
-          player_vel.y = 0;
-          break;
-        case 's': 
-          player_vel.y = 0; 
-          break;
-        case UP_ARROW: 
-          player_vel.y = 0; break;
-        case DOWN_ARROW:
-            player_vel.y = 0; break;
-        }
-    }
-    body_set_velocity(target->player_body, player_vel);
-}
 
 /*
 * Calculates distance between each player and ball.
@@ -407,23 +406,36 @@ static void kick_ball(state_t *state, double speed) {
   vector_t dir;
 
   if (state->in_penalties) {
-    double tilt = 0.0;
-    if (raw_v.y >  0.001) tilt =  0.2;
-    if (raw_v.y < -0.001) tilt = -0.2;
-
-     double base_x = -1.0;
-    dir = unit((vector_t){ base_x, tilt });
-}
+      // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
+      double tilt = 0.0;
+      if (raw_v.y >  0.001) tilt =  0.2;
+      if (raw_v.y < -0.001) tilt = -0.2;
+      double base_x = -1.0; 
+      dir = unit((vector_t){ base_x, tilt });
+  }
   else if (fabs(raw_v.x) > 0.001 || fabs(raw_v.y) > 0.001) {
+      // If the ball_holder is currently moving, shoot in that direction exactly
       dir = unit(raw_v);
   }
   else {
-      if (state->ball_holder->team == TEAM_ONE) dir = (vector_t){ 1, 0 };
-      else                                      dir = (vector_t){ -1, 0 };
+      // 1) If they have a “last_move” from holding a key, use that:
+      if (fabs(state->last_move.x) > 0.001 || fabs(state->last_move.y) > 0.001) {
+          dir = unit(state->last_move);
+      }
+      // 2) Otherwise, default to “always shoot forward for your team”:
+      else {
+          if (state->ball_holder->team == TEAM_ONE) {
+              dir = (vector_t){1, 0};
+          } else {
+              dir = (vector_t){-1, 0};
+          }
+      }
   }
 
+  // Record last touch for goal/corner logic:
   state->last_touch = state->ball_holder->team;
 
+  // Launch the ball:
   body_set_velocity(state->ball, (vector_t){ dir.x * speed,
                                              dir.y * speed });
   vector_t bc = body_get_centroid(state->ball);
@@ -433,6 +445,7 @@ static void kick_ball(state_t *state, double speed) {
 
   state->ball_holder = NULL;
 }
+
 
 
 
@@ -876,8 +889,8 @@ void setup_penalty_shootout(state_t *state) {
 
 static void place_corner_kick_for_team_two(state_t *state) {
   vector_t bc = body_get_centroid(state->ball);
-  double corner_y = (bc.y < 250 ? 0 : 500);
-  vector_t corner = { 0, corner_y };
+  double corner_y = (bc.y < 250 ? 0 : 450);
+  vector_t corner = { 50, corner_y };
 
   body_set_centroid(state->ball, corner);
   body_set_velocity(state->ball, VEC_ZERO);
@@ -898,7 +911,7 @@ static void place_corner_kick_for_team_two(state_t *state) {
       player_info_t *p = list_get(state->team_players, i);
       if (p->team == TEAM_TWO && p != state->active_two) {
           double yy = 175 + placed * 75;
-          body_set_centroid(p->player_body, (vector_t){ 50, yy });
+          body_set_centroid(p->player_body, (vector_t){ 100, yy });
           body_set_velocity(p->player_body, VEC_ZERO);
           placed++;
       }
@@ -907,8 +920,8 @@ static void place_corner_kick_for_team_two(state_t *state) {
 
 static void place_corner_kick_for_team_one(state_t *state) {
   vector_t bc = body_get_centroid(state->ball);
-  double corner_y = (bc.y < 250 ? 0 : 500);
-  vector_t corner = { 1000, corner_y }; 
+  double corner_y = (bc.y < 250 ? 0 : 450);
+  vector_t corner = { 950, corner_y }; 
 
   body_set_centroid(state->ball, corner);
   body_set_velocity(state->ball, VEC_ZERO);
@@ -929,7 +942,7 @@ static void place_corner_kick_for_team_one(state_t *state) {
       player_info_t *p = list_get(state->team_players, i);
       if (p->team == TEAM_ONE && p != state->active_one) {
           double yy = 175 + placed * 75;
-          body_set_centroid(p->player_body, (vector_t){ 950, yy });
+          body_set_centroid(p->player_body, (vector_t){ 850, yy });
           body_set_velocity(p->player_body, VEC_ZERO);
           placed++;
       }
@@ -951,6 +964,18 @@ static void place_goal_kick_for_team_two(state_t *state) {
           break;
       }
   }
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *opp = list_get(state->team_players, i);
+    if (opp->team == TEAM_ONE) {
+        vector_t pcent = body_get_centroid(opp->player_body);
+        if (pcent.x > pen.x) {
+            pcent.x = pen.x - POSSESSION_RADIUS + 50;
+            body_set_centroid(opp->player_body, pcent);
+            body_set_velocity(opp->player_body, (vector_t){0, 0});
+        }
+    }
+}
 }
 
 static void place_goal_kick_for_team_one(state_t *state) {
@@ -968,6 +993,18 @@ static void place_goal_kick_for_team_one(state_t *state) {
           break;
       }
   }
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
+    player_info_t *opp = list_get(state->team_players, i);
+    if (opp->team == TEAM_TWO) {
+        vector_t pcent = body_get_centroid(opp->player_body);
+        if (pcent.x < pen.x) {
+            pcent.x = pen.x + POSSESSION_RADIUS + 50;
+            body_set_centroid(opp->player_body, pcent);
+            body_set_velocity(opp->player_body, (vector_t){0, 0});
+        }
+    }
+}
 }
 
 
@@ -1067,6 +1104,8 @@ state_t *emscripten_init() {
 
   state->want_penalty_kick = false;
 
+  state->last_move = (vector_t){0, 0};
+
   state->last_touch = TEAM_ONE;
 
   state->Message_rect = malloc(sizeof(SDL_Rect));
@@ -1162,6 +1201,20 @@ bool emscripten_main(state_t *state) {
                     sdl_get_rect(850, 0, 50, 50)
                   );
 
+                  TTF_CloseFont(Sans);
+
+                  {
+                    TTF_Font *SansBig = TTF_OpenFont(fontpath, 48);
+                    SDL_Color red = {1, 0, 0};
+                    SDL_Surface *freeSurf = TTF_RenderText_Solid(SansBig, "Free kick", red);
+                    SDL_Rect freeRect = *sdl_get_rect(450, 200, 200, 60);
+                    SDL_Texture *freeTex = sdl_get_text_texture(freeSurf);
+                    sdl_render_image(freeTex, &freeRect);
+                    SDL_FreeSurface(freeSurf);
+                    SDL_DestroyTexture(freeTex);
+                    TTF_CloseFont(SansBig);
+                  }
+
                   sdl_show();
                   return false;
               }
@@ -1187,6 +1240,24 @@ bool emscripten_main(state_t *state) {
 
               // Advance physics by dt
               scene_tick(state->scene, dt);
+
+              {
+                vector_t bc = body_get_centroid(state->ball);
+                vector_t bv = body_get_velocity(state->ball);
+            
+                if (bc.y <= MIN.y) {
+                    bc.y = MIN.y;
+                    bv.y = -bv.y;
+                    body_set_centroid(state->ball, bc);
+                    body_set_velocity(state->ball, bv);
+                }
+                else if (bc.y >= 450) {
+                    bc.y = 450;
+                    bv.y = -bv.y;
+                    body_set_centroid(state->ball, bc);
+                    body_set_velocity(state->ball, bv);
+                }
+            }
 
               // --- 4) Handle out-of-bounds / goals / corners / goal-kicks ---
               {
@@ -1265,8 +1336,10 @@ bool emscripten_main(state_t *state) {
               );
 
               sdl_show();
+              
           }
           return false;
+          
       }
 
       case GAME_OVER: {
