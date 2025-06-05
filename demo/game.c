@@ -1232,13 +1232,50 @@ bool emscripten_main(state_t *state) {
 
                create_ref_movement(state); 
 
-              // Draw all bodies before physics step
-              list_t *body_assets = asset_get_asset_list();
-              for (size_t i = 0; i < list_size(body_assets); i++) {
-                  asset_render(list_get(body_assets, i));
-              }
+               if (state->ball_holder) {
+                vector_t holder_v  = body_get_velocity(state->ball_holder->player_body);
+                double   holder_sp = sqrt(holder_v.x*holder_v.x + holder_v.y*holder_v.y);
+            
+                if (holder_sp > 1e-6) {
+                    vector_t holder_c = body_get_centroid(state->ball_holder->player_body);
+                    const double SLOW_SPEED = 20.0;
+                    for (size_t i = 0; i < list_size(state->team_players); i++) {
+                        player_info_t *p = list_get(state->team_players, i);
+                        if (p->team == state->ball_holder->team && p != state->ball_holder) {
+                            vector_t p_c = body_get_centroid(p->player_body);
+                            vector_t delta = {
+                              holder_c.x - p_c.x,
+                              holder_c.y - p_c.y
+                            };
+                            double dist = sqrt(delta.x*delta.x + delta.y*delta.y);
+                            if (dist > 1e-6) {
+                                delta.x /= dist;
+                                delta.y /= dist;
+                            } else {
+                                delta = (vector_t){0, 0};
+                            }
+                            body_set_velocity(p->player_body, (vector_t){
+                              delta.x * SLOW_SPEED,
+                              delta.y * SLOW_SPEED
+                            });
+                        }
+                    }
+                } else {
+                    for (size_t i = 0; i < list_size(state->team_players); i++) {
+                        player_info_t *p = list_get(state->team_players, i);
+                        if (p->team == state->ball_holder->team && p != state->ball_holder) {
+                            body_set_velocity(p->player_body, VEC_ZERO);
+                        }
+                    }
+                }
+            }
+            
 
-              // Advance physics by dt
+            list_t *body_assets = asset_get_asset_list();
+            for (size_t i = 0; i < list_size(body_assets); i++) {
+              asset_render(list_get(body_assets, i));
+            }
+
               scene_tick(state->scene, dt);
 
               {
@@ -1259,11 +1296,9 @@ bool emscripten_main(state_t *state) {
                 }
             }
 
-              // --- 4) Handle out-of-bounds / goals / corners / goal-kicks ---
               {
                   vector_t bc = body_get_centroid(state->ball);
 
-                  // Left edge
                   if (bc.x < 0) {
                       bool in_left_goal = (bc.y > 180 && bc.y < 240);
                       if (in_left_goal) {
