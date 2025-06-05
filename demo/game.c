@@ -177,7 +177,7 @@ body_t *make_player(size_t w, size_t h, vector_t center) {
     return player;
 }
 
-void create_team(scene_t *scene, list_t *team_list, team_id_t team, char *sprite_path) {
+void create_team(scene_t *scene, list_t *team_list, team_id_t team,const char *sprite_path) {
     int direction = (team == TEAM_ONE) ? 1 : -1;
     for (size_t i = 0; i < NUM_PLAYERS; i++) {
         double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
@@ -1006,7 +1006,36 @@ static void place_goal_kick_for_team_one(state_t *state) {
     }
 }
 }
+void sub_player(state_t *state,size_t idx, vector_t entry_pos, const char *sprite_path){
+  player_info_t *old_player =  list_get(state->team_players,idx);
+  body_t *old_body = old_player->player_body;
+  vector_t old_centroid = body_get_centroid(old_body);
+  vector_t exit_path = {old_centroid.x, MAX.y + 100};
+  body_set_velocity(old_body,(vector_t){0,100});
+  body_set_centroid(old_body,exit_path);
+  double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
+  body_t *new_body = make_player(w, PLAYER_HEIGHT, old_centroid);
+  scene_add_body(state->scene, new_body);
+  asset_make_image_with_body(sprite_path, new_body);
+  player_info_t *new_info = malloc(sizeof(player_info_t));
+  new_info->player_body = new_body;
+  new_info->team = old_player->team;
+  new_info->team_selected = true;
+  list_remove(state->team_players,idx);
+  list_add(state->team_players, new_info);
+  free(old_player);
+}
 
+size_t get_rand_player(state_t *state, team_id_t team){
+  size_t total = list_size(state->team_players);
+  while(1){
+    size_t i = rand() % total;
+    player_info_t *info = list_get(state->team_players, i);
+    if(info->team == team){
+      return i;
+    }
+  }
+}
 
 
 void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
@@ -1035,12 +1064,21 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
       return;
     }
     team_id_t team = state->ball_holder->team;
+    size_t index = get_rand_player(state, team);
+    vector_t entry = {50, 250};
+    
     if (team == TEAM_ONE) {
       if (key == 'z')      pass_ball(state);
       else if (key == 'x') shoot_ball(state);
+      else if(key == 'q') sub_player(state, index, entry, team_forward[state->team1]);
     } else {
       if (key == 'm')      pass_ball(state);
       else if (key == 'n') shoot_ball(state);
+      else if (key == 'b') sub_player(state, index, entry, team_opponent[state->team2]);
+      {
+        /* code */
+      }
+      
     }
     return;
   }
