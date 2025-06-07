@@ -235,25 +235,25 @@ body_t  *create_ref(scene_t *scene){
 }
 
 void choose_team_screen (state_t *state){
-     SDL_Rect *txt_rect = sdl_get_rect(300,
-                                        10, 300, 40);
+     SDL_Rect *txt_rect = sdl_get_rect(20,
+                                        10, 200, 40);
       asset_make_text(fontpath, *txt_rect,
                                        "Choose your team", BLUE);
     asset_make_image(TEAM_ROASTER_IMG, *sdl_get_rect(MIN.x + 230, MIN.y + 50, 500, MAX.y));
     if(!state->team1_selected){
-        asset_make_text(fontpath, *sdl_get_rect(350, 60, 400, 40), "Player 1: Select your team", BLUE);
+        asset_make_text(fontpath, *sdl_get_rect(350, 10, 400, 40), "Player 1: Select your team", BLUE);
     }else if(!state->team2_selected){
-        asset_make_text(fontpath, *sdl_get_rect(350, 60, 400, 40), "Player 2: Select your team", BLUE);
+        asset_make_text(fontpath, *sdl_get_rect(350, 10, 400, 40), "Player 2: Select your team", BLUE);
     }
     if(state->team1_selected){
         char selected[64];
         sprintf(selected, "Player 1: %s", team_roaster[state->team1]);
-        asset_make_text(fontpath, *sdl_get_rect(750, 10, 250, 30), selected, BLUE);
+        asset_make_text(fontpath, *sdl_get_rect(0, 450, 250, 30), selected, BLUE);
     }
     if(state->team2_selected){
         char selected2[64];
         sprintf(selected2, "Player 2: %s", team_roaster[state->team2]);
-        asset_make_text(fontpath, *sdl_get_rect(50, 10, 250, 30), selected2, BLUE);
+        asset_make_text(fontpath, *sdl_get_rect(750, 10, 250, 30), selected2, BLUE);
     }
     // size_t start_y = 120;
     for(size_t i = 0; i < NUM_TEAMS; i++){
@@ -731,8 +731,8 @@ void team_linup(state_t *state){
 void handle_create_assets(state_t *state){
                 asset_reset_asset_list();
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
-                asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
-                asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
+                // asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
+                // asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
                 asset_make_image_with_body(SOCCER_BALL, state->ball);
 }
 
@@ -1049,6 +1049,7 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
   }
   if (state->stage == LINE_UP && type == KEY_PRESSED && key == '\r') {
     state->stage = GAME_STARTED;
+    state->time_elapsed = 0.0;
     body_set_centroid(state->referee, (vector_t){500,100});
     create_positions(state, 150, state->team1);
     create_positions(state, 750, state->team2);
@@ -1159,7 +1160,9 @@ bool emscripten_main(state_t *state) {
   sdl_clear();
   double dt = time_since_last_tick();
   state->time_elapsed += dt;
-
+  if (state->stage == GAME_STARTED && !state->game_over) {
+    state->time_elapsed += dt;
+  }
   switch (state->stage) {
       case TEAM_SELECTION: {
           asset_reset_asset_list();
@@ -1187,7 +1190,7 @@ bool emscripten_main(state_t *state) {
       case GAME_STARTED: {
           if (!state->game_over) {
               // --- 1) Check for 20-second timeout ---
-              if (state->time_elapsed >= 20.0) {
+              if (state->time_elapsed >= 120.0) {
                   state->game_over = true;
                   state->stage = GAME_OVER;
                   // You could print final scores here if desired:
@@ -1392,27 +1395,43 @@ bool emscripten_main(state_t *state) {
               SDL_Texture *texTimer = render_text(surfTimer, state->Message_rect);
               sdl_render_image(texTimer, state->Message_rect);
 
+              // Draw team names instead of logos
+              sdl_render_image(
+                  render_text(
+                      TTF_RenderText_Solid(Sans2, team_roaster[state->team1], black2),
+                      sdl_get_rect(100, 0, 150, 40)
+                  ),
+                  sdl_get_rect(100, 0, 150, 40)
+              );
+              
+              sdl_render_image(
+                  render_text(
+                      TTF_RenderText_Solid(Sans2, team_roaster[state->team2], black2),
+                      sdl_get_rect(750, 0, 150, 40)
+                  ),
+                  sdl_get_rect(750, 0, 150, 40)
+              );
+
               // Draw scores
               sdl_render_image(
-                render_text(
-                  TTF_RenderText_Solid(Sans2, score_one_text2, black2),
+                  render_text(
+                      TTF_RenderText_Solid(Sans2, score_one_text2, black2),
+                      sdl_get_rect(250, 0, 50, 50)
+                  ),
                   sdl_get_rect(250, 0, 50, 50)
-                ),
-                sdl_get_rect(250, 0, 50, 50)
               );
+              
               sdl_render_image(
-                render_text(
-                  TTF_RenderText_Solid(Sans2, score_two_text2, black2),
+                  render_text(
+                      TTF_RenderText_Solid(Sans2, score_two_text2, black2),
+                      sdl_get_rect(850, 0, 50, 50)
+                  ),
                   sdl_get_rect(850, 0, 50, 50)
-                ),
-                sdl_get_rect(850, 0, 50, 50)
               );
 
               sdl_show();
-              
           }
           return false;
-          
       }
 
       case GAME_OVER: {
@@ -1483,11 +1502,6 @@ bool emscripten_main(state_t *state) {
 
   return false;
 }
-
-
-
-
-
 
 
 void emscripten_free(state_t *state) {
