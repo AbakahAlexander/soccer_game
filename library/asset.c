@@ -1,7 +1,8 @@
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_ttf.h>
+#include <SDL2/SDL_mixer.h>
+#include <stdio.h>
 #include <assert.h>
-
 #include "asset.h"
 #include "asset_cache.h"
 #include "color.h"
@@ -27,6 +28,10 @@ typedef struct image_asset {
   SDL_Texture *texture;
   body_t *body;
 } image_asset_t;
+typedef struct audio_asset {
+  asset_t base;
+  Mix_Music *music;
+} audio_asset_t;
 
 /**
  * Allocates memory for an asset with the given parameters.
@@ -42,8 +47,17 @@ static asset_t *asset_init(asset_type_t ty, SDL_Rect bounding_box) {
   if (ASSET_LIST == NULL) {
     ASSET_LIST = list_init(INIT_CAPACITY, (free_func_t)asset_destroy);
   }
-  asset_t *new =
-      malloc(ty == ASSET_IMAGE ? sizeof(image_asset_t) : sizeof(text_asset_t));
+ asset_t *new = NULL;
+
+if (ty == ASSET_IMAGE) {
+    new = malloc(sizeof(image_asset_t));
+} else if (ty == ASSET_TEXT) {
+    new = malloc(sizeof(text_asset_t));
+} else if (ty == ASSET_AUDIO ) {
+    new = malloc(sizeof(audio_asset_t));
+} else {
+    new = malloc(sizeof(asset_t));
+}
   assert(new);
   new->type = ty;
   new->bounding_box = bounding_box;
@@ -64,6 +78,30 @@ void asset_make_image(const char *filepath, SDL_Rect bounding_box) {
   asset->texture = asset_cache_obj_get_or_create(ASSET_IMAGE, filepath);
   asset->body = NULL;
   list_add(ASSET_LIST, &asset->base);
+}
+
+void asset_make_audio(const char *path, ssize_t replay){
+  // This is a dummy box as audio don't need a box
+   SDL_Rect *box = sdl_get_rect(0, 0, 0, 0);
+  audio_asset_t *asset = (audio_asset_t *)asset_init(ASSET_AUDIO, *box);
+    asset->music = Mix_LoadMUS(path);
+    if (!asset->music) {
+    printf("Load music Error: %s\n", Mix_GetError());
+    return;
+  }
+  if (Mix_PlayMusic(asset->music, replay) == -1) {
+    printf("Play music error: %s\n", Mix_GetError());
+    Mix_FreeMusic(asset->music);
+    return;
+  }
+  list_add(ASSET_LIST, &asset->base);
+}
+
+void asset_free_audio(Mix_Music *music) {
+    if (music) {
+        Mix_HaltMusic(); 
+        Mix_FreeMusic(music);
+    }
 }
 
 void asset_make_text(const char *filepath, SDL_Rect bounding_box,
@@ -122,4 +160,13 @@ void asset_render(asset_t *asset) {
   }
 }
 
-void asset_destroy(asset_t *asset) { free(asset); }
+void asset_destroy(asset_t *asset) { 
+   if (asset->type == ASSET_AUDIO) {
+    audio_asset_t *audio = (audio_asset_t *)asset;
+    if (audio->music) {
+      Mix_HaltMusic(); 
+      Mix_FreeMusic(audio->music);
+    }
+  }
+  free(asset); 
+}

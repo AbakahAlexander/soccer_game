@@ -62,6 +62,7 @@ const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
 const char *GOAL_POST = "assets/field/goal_post_1.png";
 const char *TEAM_ROASTER_IMG = "assets/teams/roaster_img.png";
 const char *REF_IMG = "assets/ref-img.png";
+const char *FANS_SOUND_PATH = "assets/fans.wav";
 
 const char *team_roaster[NUM_TEAMS] = {
    "BEAVER BALLERS",
@@ -1048,7 +1049,8 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     return;
   }
   if (state->stage == LINE_UP && type == KEY_PRESSED && key == '\r') {
-    state->stage = GAME_STARTED;
+     state->stage = GAME_STARTED;
+     asset_make_audio(FANS_SOUND_PATH,-1);
     body_set_centroid(state->referee, (vector_t){500,100});
     create_positions(state, 150, state->team1);
     create_positions(state, 750, state->team2);
@@ -1149,8 +1151,8 @@ state_t *emscripten_init() {
   state->Message_rect = malloc(sizeof(SDL_Rect));
 
   scene_add_body(state->scene, ball);
-
   sdl_on_key((key_handler_t)on_key);
+
   return state;
 }
 
