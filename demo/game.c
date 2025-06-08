@@ -34,7 +34,7 @@ const vector_t PLAYER_SPACING = {100, 100};
 const size_t PLAYERS_PER_ROW = 2;
 const size_t BALL_NUM_POINTS = 20;
 
-static const double POSSESSION_RADIUS = 22.0;
+static const double POSSESSION_RADIUS = 40.0;
 static const double PASS_SPEED  = 250; 
 static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED   = 40.0; 
@@ -67,8 +67,8 @@ const char *MAIN_BACKGROUND_PATH = "assets/main_background.png";
 
 const char *team_roaster[NUM_TEAMS] = {
    "BEAVER BALLERS",
-    "RLC",
-    "SOPS",
+    "COSMICS FC",
+    "TED LASSO",
 };
 
 const char *team_forward[NUM_TEAMS] = {
@@ -273,7 +273,7 @@ void choose_team_screen(state_t *state) {
   SDL_Color gray = {180, 180, 180};
   
   // Title
-  SDL_Surface *title_surf = TTF_RenderText_Solid(title_font, "SOCCER CHAMPIONS", white);
+  SDL_Surface *title_surf = TTF_RenderText_Solid(title_font, "CALTECH SUNDAY LEAGUE", white);
   SDL_Texture *title_tex = sdl_get_text_texture(title_surf);
   sdl_render_image(title_tex, sdl_get_rect(300, 50, 400, 50));
   
@@ -496,7 +496,7 @@ static void kick_ball(state_t *state, double speed, double tilt_angle) {
   body_t *pbody = state->ball_holder->player_body;
   vector_t raw_v = body_get_velocity(pbody);
   vector_t dir;
-  asset_make_audio(KICK_SOUND_PATH, 1);
+  asset_make_sound_chunks(KICK_SOUND_PATH);
 
   if (state->in_penalties) {
       // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
@@ -575,7 +575,7 @@ static void maybe_grab_ball(state_t *state) {
 
           //freekick detected
           state->free_kick_timer = 3.0;
-          asset_make_audio(REF_SOUND_PATH,1);
+          asset_make_sound_chunks(REF_SOUND_PATH);
 
           body_set_velocity(opponent_candidate->player_body, VEC_ZERO);
           
@@ -709,6 +709,7 @@ static void pass_ball(state_t *state)
     body_set_centroid(state->ball,
         (vector_t){kc.x + dir.x*POSSESSION_RADIUS,
                    kc.y + dir.y*POSSESSION_RADIUS});
+    asset_make_sound_chunks(KICK_SOUND_PATH);
 
     body_set_velocity(state->ball,
     (vector_t){dir.x*PASS_SPEED, dir.y*PASS_SPEED});
@@ -1236,23 +1237,30 @@ static void place_goal_kick_for_team_one(state_t *state) {
 }
 }
 void sub_player(state_t *state,size_t idx, vector_t entry_pos, const char *sprite_path){
-  player_info_t *old_player =  list_get(state->team_players,idx);
-  body_t *old_body = old_player->player_body;
-  vector_t old_centroid = body_get_centroid(old_body);
-  vector_t exit_path = {old_centroid.x, MAX.y + 100};
-  body_set_velocity(old_body,(vector_t){0,100});
-  body_set_centroid(old_body,exit_path);
-  double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
-  body_t *new_body = make_player(w, PLAYER_HEIGHT, old_centroid);
-  scene_add_body(state->scene, new_body);
-  asset_make_image_with_body(sprite_path, new_body);
-  player_info_t *new_info = malloc(sizeof(player_info_t));
-  new_info->player_body = new_body;
-  new_info->team = old_player->team;
-  new_info->team_selected = true;
-  list_remove(state->team_players,idx);
-  list_add(state->team_players, new_info);
-  free(old_player);
+  player_info_t *old_player = list_get(state->team_players, idx);
+    if (old_player == NULL) {
+        return;
+    }
+    
+    body_t *old_body = old_player->player_body;
+    vector_t pos = body_get_centroid(old_body);
+    vector_t new_pos = {.x = pos.x + 10, .y = pos.y + 10};
+    size_t num_bodies = scene_bodies(state->scene);
+    for (size_t i = 0; i < num_bodies; i++) {
+        body_t *scene_body = scene_get_body(state->scene, i);
+        if (scene_body == old_body) {
+            scene_remove_body(state->scene, i);
+            break;
+        }
+    }
+    
+    double w = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
+    body_t *new_body = make_player(w, PLAYER_HEIGHT, new_pos);
+    scene_add_body(state->scene, new_body);
+    asset_make_image_with_body(sprite_path, new_body);
+    
+    old_player->player_body = new_body;
+    old_player->team_selected = true;
 }
 
 size_t get_rand_player(state_t *state, team_id_t team){
