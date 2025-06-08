@@ -59,6 +59,9 @@ const char *TEAM_ONE_SPRITE = "assets/players/opposite.png";
 const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
 const char *GOAL_POST = "assets/field/goal_post_1.png";
 const char *REF_IMG = "assets/ref-img.png";
+const char *FANS_SOUND_PATH = "assets/sound/fans.wav";
+const char *REF_SOUND_PATH = "assets/sound/ref.wav";
+const char *KICK_SOUND_PATH = "assets/sound/kick.wav";
 const char *MAIN_BACKGROUND_PATH = "assets/main_background.png";
 
 
@@ -493,6 +496,7 @@ static void kick_ball(state_t *state, double speed, double tilt_angle) {
   body_t *pbody = state->ball_holder->player_body;
   vector_t raw_v = body_get_velocity(pbody);
   vector_t dir;
+  asset_make_audio(KICK_SOUND_PATH, 1);
 
   if (state->in_penalties) {
       // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
@@ -571,6 +575,7 @@ static void maybe_grab_ball(state_t *state) {
 
           //freekick detected
           state->free_kick_timer = 3.0;
+          asset_make_audio(REF_SOUND_PATH,1);
 
           body_set_velocity(opponent_candidate->player_body, VEC_ZERO);
           
@@ -704,6 +709,7 @@ static void pass_ball(state_t *state)
     body_set_centroid(state->ball,
         (vector_t){kc.x + dir.x*POSSESSION_RADIUS,
                    kc.y + dir.y*POSSESSION_RADIUS});
+    asset_make_audio(KICK_SOUND_PATH,1);
 
     body_set_velocity(state->ball,
     (vector_t){dir.x*PASS_SPEED, dir.y*PASS_SPEED});
@@ -1271,7 +1277,8 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     return;
   }
   if (state->stage == LINE_UP && type == KEY_PRESSED && key == '\r') {
-    state->stage = GAME_STARTED;
+     state->stage = GAME_STARTED;
+     asset_make_audio(FANS_SOUND_PATH,-1);
     body_set_centroid(state->referee, (vector_t){500,100});
     create_positions(state, 150, state->team1, true);
     create_positions(state, 750, state->team2, false);
@@ -1426,8 +1433,8 @@ state_t *emscripten_init() {
   state->Message_rect = malloc(sizeof(SDL_Rect));
 
   scene_add_body(state->scene, ball);
-
   sdl_on_key((key_handler_t)on_key);
+
   return state;
 }
 
