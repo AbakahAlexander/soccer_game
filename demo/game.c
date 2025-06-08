@@ -543,6 +543,7 @@ static void kick_ball(state_t *state, double speed, double tilt_angle) {
 
 
 static void maybe_grab_ball(state_t *state) {
+  if (state->pass_target) return;  
   vector_t ball_v = body_get_velocity(state->ball);
   vector_t ball_c = body_get_centroid(state->ball);
 
@@ -693,6 +694,7 @@ static void pass_ball(state_t *state)
 {
     player_info_t *kicker = state->ball_holder;          
     player_info_t *target = nearest_teammate_in_range(state, kicker);
+
     if (!target) {
         kick_ball(state, PASS_SPEED, 0.0);
         return;
@@ -1306,7 +1308,7 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     vector_t entry = {50, 250};
     
     if (team == TEAM_ONE) {
-      if (key == 'z')      pass_ball(state);
+      if (key == 'z') pass_ball(state);
       else if (key == 'x') shoot_ball(state);
       else if(key == 'q') sub_player(state, index, entry, team_forward[state->team1]);
     } else {
