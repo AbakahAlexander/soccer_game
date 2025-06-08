@@ -40,7 +40,7 @@ static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED   = 40.0; 
 static const double PASS_SEARCH_RADIUS = 1000.0;
 static double celebration_timer = 0.0;
-static const double PENALTY_SUCCESS_RATE = 0.75;
+static const double PENALTY_SUCCESS_RATE = 0.10;
 const color_t PLAYER_COLOR = (color_t){0.2, 0.2, 0.3};
 const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
 
@@ -496,7 +496,7 @@ static void kick_ball(state_t *state, double speed, double tilt_angle) {
 
   if (state->in_penalties) {
       // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
-      double tilt = 0.0;
+      double tilt = rand_double(0.0, 1.0);
       if (raw_v.y >  0.001) tilt =  tilt_angle;
       if (raw_v.y < -0.001) tilt = -tilt_angle;
       double base_x = -1.0; 
@@ -911,7 +911,7 @@ void render_game_over(state_t *state) {
       if (state->in_penalties) {
           char penalty_text[64];
           sprintf(penalty_text, "Penalties: %d - %d", 
-                  state->penalty_score_one, state->penalty_score_two);
+                  state->score_one, state->score_two);
           SDL_Surface *pen_surf = TTF_RenderText_Solid(team_font, penalty_text, white);
           SDL_Texture *pen_tex = sdl_get_text_texture(pen_surf);
           sdl_render_image(pen_tex, sdl_get_rect(350, 300, 300, 40));
@@ -991,8 +991,9 @@ void show_goal_celebration(state_t *state, team_id_t scoring_team) {
 
 bool check_penalty_winner(state_t *state) {
   int rounds_done = state->penalty_round;    
-  int score_one   = state->penalty_score_one;
-  int score_two   = state->penalty_score_two;
+  int score_one = state->score_one;
+  int score_two = state->score_two;
+
 
   if (rounds_done < 6) {
     int kicks_one = (rounds_done + 1) / 2; 
@@ -1105,8 +1106,8 @@ void setup_penalty_shootout(state_t *state) {
   body_set_velocity(state->ball, VEC_ZERO);
 
   state->penalty_round     = 0;
-  state->penalty_score_one = 0;
-  state->penalty_score_two = 0;
+  state->score_one = 0;
+  state->score_two = 0;
 }
 
 static void place_corner_kick_for_team_two(state_t *state) {
@@ -1413,8 +1414,6 @@ state_t *emscripten_init() {
 
   state->in_penalties       = false;
   state->penalty_round      = 0;
-  state->penalty_score_one  = 0;
-  state->penalty_score_two  = 0;
   state->next_shooter_is_one = true;
   state->shooter_index      = 0; 
 
@@ -1468,11 +1467,11 @@ bool emscripten_main(state_t *state) {
       case GAME_STARTED: {
           if (!state->game_over) {
               // --- 1) Check for 20-second timeout ---
-              if (state->time_elapsed >= 10.0) {
+              if (state->time_elapsed >= 3.0) {
                   state->game_over = true;
                   state->stage = GAME_OVER;
                   // You could print final scores here if desired:
-                  printf("Time's up! Final: %.0f – %.0f\n",
+                  printf("Scores after game: %.0f – %.0f\n",
                          state->score_one, state->score_two);
                   return false;
               }
@@ -1619,7 +1618,7 @@ bool emscripten_main(state_t *state) {
                   vector_t bc = body_get_centroid(state->ball);
 
                   if (bc.x < 0) {
-                      bool in_left_goal = (bc.y > 180 && bc.y < 200);
+                      bool in_left_goal = (bc.y > 180 && bc.y < 240);
                       if (in_left_goal) {
                           state->score_two += 1;
                           printf("GOAL! Team Two now %.0f – %.0f\n",
@@ -1646,7 +1645,7 @@ bool emscripten_main(state_t *state) {
                   }
                   // Right edge
                   else if (bc.x > 1000) {
-                      bool in_right_goal = (bc.y > 180 && bc.y < 200);
+                      bool in_right_goal = (bc.y > 180 && bc.y < 240);
                       if (in_right_goal) {
                           state->score_one += 1;
                           printf("GOAL! Team One now %.0f – %.0f\n",
@@ -1694,11 +1693,6 @@ bool emscripten_main(state_t *state) {
         // Then render the game over screen
         render_game_over(state);
 
-          if (!state->is_printed) {
-              printf("Score one: %.0f\n", state->score_one);
-              printf("Score two: %.0f\n", state->score_two);
-              state->is_printed = true;
-          }
           if (state->score_one == state->score_two && !state->in_penalties) {
               state->stage = PENALTIES;
               state->in_penalties = true;
@@ -1715,16 +1709,7 @@ bool emscripten_main(state_t *state) {
               asset_render(list_get(body_assets, i));
           }
 
-          {
-              TTF_Font *Sans3 = TTF_OpenFont(FONT_PATH, 24);
-              SDL_Color black3 = {0, 0, 0};
-              char text[64];
-              sprintf(text, "PEN: %d - %d",
-                      state->penalty_score_one, state->penalty_score_two);
-              SDL_Surface *surf = TTF_RenderText_Solid(Sans3, text, black3);
-              SDL_Texture *tex = render_text(surf, state->Message_rect);
-              sdl_render_image(tex, state->Message_rect);
-          }
+          render_scoreboard(state);
 
           vector_t v = body_get_velocity(state->ball);
           if (fabs(v.x) < 1e-3 && fabs(v.y) < 1e-3) {
@@ -1743,19 +1728,21 @@ bool emscripten_main(state_t *state) {
               scene_tick(state->scene, dt);
               vector_t bc = body_get_centroid(state->ball);
               if (bc.x < 20) {
-                  if (bc.y > 0 && bc.y < 500) {
+                  if (bc.y > 180 && bc.y < 240) {
                       if (state->next_shooter_is_one) {
-                          state->penalty_score_one++;
+                        state->score_one++;
                       } else {
-                          state->penalty_score_two++;
+                        state->score_two++;
                       }
                   }
                   state->penalty_round++;
                   bool done = check_penalty_winner(state);
                   if (done) {
+                      printf("Penalties complete!\n");
+                      printf("Scores after penalties: %.0f – %.0f\n", state->score_one, state->score_two);
                       state->in_penalties = false;
                       state->stage = GAME_OVER;
-                      state->is_printed = false;
+                      state->is_printed = true;
                       return false;
                   }
                   state->next_shooter_is_one = !state->next_shooter_is_one;
