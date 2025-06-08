@@ -158,5 +158,5 @@ void sdl_on_key(key_handler_t handler);
  * @return the number of seconds that have elapsed
  */
 double time_since_last_tick(void);
-
+SDL_Renderer* sdl_get_renderer(void);
 #endif // #ifndef __SDL_WRAPPER_H__
