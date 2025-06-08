@@ -97,6 +97,16 @@ void asset_make_audio(const char *path, ssize_t replay){
   list_add(ASSET_LIST, &asset->base);
 }
 
+void asset_play_sound(const char *path) {
+    Mix_Chunk *sound = Mix_LoadWAV(path);
+    if (!sound) {
+        printf("Sound load error: %s\n", Mix_GetError());
+        return;
+    }
+    Mix_PlayChannel(-1, sound, 0);
+    Mix_FreeChunk(sound);
+}
+
 void asset_free_audio(Mix_Music *music) {
     if (music) {
         Mix_HaltMusic(); 
