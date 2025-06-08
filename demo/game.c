@@ -173,6 +173,22 @@ body_t *make_player(size_t w, size_t h, vector_t center) {
     return player;
 }
 
+// Create a ball
+body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
+  center.y += inner_radius;
+  list_t *c = list_init(BALL_NUM_POINTS, free);
+  for (size_t i = 0; i < BALL_NUM_POINTS; i++) {
+    double angle = 2 * M_PI * i / BALL_NUM_POINTS;
+    vector_t *v = malloc(sizeof(*v));
+    *v = (vector_t){center.x + inner_radius * cos(angle),
+                    center.y + outer_radius * sin(angle)};
+    list_add(c, v);
+  }
+  body_t *ball = body_init(c, 1, BALL_COLOR);
+  return ball;
+}
+
+
 void create_team(scene_t *scene, list_t *team_list, team_id_t team,const char *sprite_path) {
     int direction = (team == TEAM_ONE) ? 1 : -1;
     for (size_t i = 0; i < NUM_PLAYERS; i++) {
@@ -471,7 +487,7 @@ static vector_t unit(vector_t v) {
   }
 }
 
-static void kick_ball(state_t *state, double speed) {
+static void kick_ball(state_t *state, double speed, double tilt_angle) {
   if (!state->ball_holder) return;
 
   body_t *pbody = state->ball_holder->player_body;
@@ -481,8 +497,8 @@ static void kick_ball(state_t *state, double speed) {
   if (state->in_penalties) {
       // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
       double tilt = 0.0;
-      if (raw_v.y >  0.001) tilt =  0.2;
-      if (raw_v.y < -0.001) tilt = -0.2;
+      if (raw_v.y >  0.001) tilt =  tilt_angle;
+      if (raw_v.y < -0.001) tilt = -tilt_angle;
       double base_x = -1.0; 
       dir = unit((vector_t){ base_x, tilt });
   }
@@ -673,7 +689,7 @@ static void pass_ball(state_t *state)
     player_info_t *kicker = state->ball_holder;          
     player_info_t *target = nearest_teammate_in_range(state, kicker);
     if (!target) {
-        kick_ball(state, PASS_SPEED);
+        kick_ball(state, PASS_SPEED, 0.0);
         return;
     }
 
@@ -711,7 +727,7 @@ static void maybe_complete_pass(state_t *state)
 
 static void shoot_ball(state_t *state)
 {
-    kick_ball(state, SHOOT_SPEED);  
+    kick_ball(state, SHOOT_SPEED, 0.0);  
 }
 
 
@@ -1603,7 +1619,7 @@ bool emscripten_main(state_t *state) {
                   vector_t bc = body_get_centroid(state->ball);
 
                   if (bc.x < 0) {
-                      bool in_left_goal = (bc.y > 180 && bc.y < 240);
+                      bool in_left_goal = (bc.y > 180 && bc.y < 200);
                       if (in_left_goal) {
                           state->score_two += 1;
                           printf("GOAL! Team Two now %.0f – %.0f\n",
@@ -1630,7 +1646,7 @@ bool emscripten_main(state_t *state) {
                   }
                   // Right edge
                   else if (bc.x > 1000) {
-                      bool in_right_goal = (bc.y > 180 && bc.y < 240);
+                      bool in_right_goal = (bc.y > 180 && bc.y < 200);
                       if (in_right_goal) {
                           state->score_one += 1;
                           printf("GOAL! Team One now %.0f – %.0f\n",
@@ -1663,45 +1679,6 @@ bool emscripten_main(state_t *state) {
   
               }
 
-            //   // --- 5) Draw timer + scores each frame ---
-            //   TTF_Font *Sans2 = TTF_OpenFont(FONT_PATH, 24);
-            //   SDL_Color black2 = {0, 0, 0};
-            //   char timer_text2[64];
-            //   char score_one_text2[64];
-            //   char score_two_text2[64];
-
-            //   sprintf(timer_text2, "Time: %.0f", state->time_elapsed);
-            //   sprintf(score_one_text2, "%.0f", state->score_one);
-            //   sprintf(score_two_text2, "%.0f", state->score_two);
-
-            //   // Draw timer
-            //   SDL_Surface *surfTimer = TTF_RenderText_Solid(Sans2, timer_text2, black2);
-            //   SDL_Texture *texTimer = render_text(surfTimer, state->Message_rect);
-            //   sdl_render_image(texTimer, state->Message_rect);
-
-            //   // Draw scores
-            //   sdl_render_image(
-            //     render_text(
-            //       TTF_RenderText_Solid(Sans2, score_one_text2, black2),
-            //       sdl_get_rect(250, 0, 50, 50)
-            //     ),
-            //     sdl_get_rect(250, 0, 50, 50)
-            //   );
-            //   sdl_render_image(
-            //     render_text(
-            //       TTF_RenderText_Solid(Sans2, score_two_text2, black2),
-            //       sdl_get_rect(850, 0, 50, 50)
-            //     ),
-            //     sdl_get_rect(850, 0, 50, 50)
-            //   );
-
-            //   if (celebration_timer > 0) {
-            //     celebration_timer -= dt;
-            //     show_goal_celebration(state, scoring_team);
-            // }
-
-
-            //   sdl_show();
             return false;
               
           }
@@ -1756,21 +1733,9 @@ bool emscripten_main(state_t *state) {
                   bool scored = (r < PENALTY_SUCCESS_RATE);
                   if (scored) {
                     // normal kick toward goal
-                    kick_ball(state, SHOOT_SPEED);
+                    kick_ball(state, SHOOT_SPEED, 0.2);
                   } else {
-                    // simulate a miss: kick wide/off‐target
-                    // choose a random vertical offset to miss high or low
-                    double tilt = (rand_double(-1.0, 1.0) > 0 ?  0.5 : -0.5);
-                    // always shoot forward for the shooter’s direction:
-                    vector_t dir = (state->next_shooter_is_one
-                                     ? unit((vector_t){ 1.0, tilt })
-                                     : unit((vector_t){-1.0, tilt }));
-                    body_set_velocity(state->ball, (vector_t){ dir.x * SHOOT_SPEED,
-                                                               dir.y * SHOOT_SPEED });
-                    // drop the ball somewhere “wide” so it never crosses the goal line
-                    vector_t bc = body_get_centroid(state->ball);
-                    bc.y += tilt * 70.0;
-                    body_set_centroid(state->ball, bc);
+                    kick_ball(state, SHOOT_SPEED, 0.7);
                   }
                   state->want_penalty_kick = false;
               }
