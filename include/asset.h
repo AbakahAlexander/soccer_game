@@ -9,7 +9,7 @@
 
 #include "body.h"
 
-typedef enum { ASSET_IMAGE, ASSET_TEXT } asset_type_t;
+typedef enum { ASSET_IMAGE, ASSET_TEXT, ASSET_AUDIO } asset_type_t;
 
 typedef struct asset asset_t;
 
@@ -22,6 +22,14 @@ typedef struct asset asset_t;
  * of the text when it is rendered
  */
 void asset_make_image(const char *filepath, SDL_Rect bounding_box);
+/**
+ * Allocates memory for an audio asset with the given parameters and adds it
+ * to the internal asset list.
+ * @param filepath the filepath to the image file
+ * @param replay integer to indicated if a sound should replay
+ * indefinetely
+ */
+void asset_make_audio(const char *filepath, ssize_t replay);
 
 /**
  * Allocates memory for an image asset with an attached body and adds it
