@@ -297,3 +297,8 @@ double time_since_last_tick(void) {
   last_clock = now;
   return difference;
 }
+
+SDL_Renderer* sdl_get_renderer(void) {
+  return renderer;
+}
+

@@ -12,9 +12,13 @@
 #include "sdl_wrapper.h"
 #include "vector.h"
 
+// Constants
 const color_t BLUE = (color_t){0, 0, 1};
 const vector_t MIN = {0, 0};
 const vector_t MAX = {1000, 500};
+
+//Fonts
+const char *FONT_PATH = "assets/Roboto-Regular.ttf";
 
 const vector_t START_POS = {500, 30};
 const vector_t RESET_POS = {500, 210};
@@ -35,41 +39,34 @@ static const double PASS_SPEED  = 250;
 static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED   = 40.0; 
 static const double PASS_SEARCH_RADIUS = 1000.0;
-
+static double celebration_timer = 0.0;
+static const double PENALTY_SUCCESS_RATE = 0.75;
 const color_t PLAYER_COLOR = (color_t){0.2, 0.2, 0.3};
 const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
 
-// constants to create invaders
+// Team configuration constants
 const int16_t H_STEP = 20;
 const int16_t V_STEP = 40;
 const size_t ROWS = 3;
 const size_t NUM_PLAYERS = 6;
-
 const size_t BODY_ASSETS = 2;
+const size_t NUM_TEAMS = 3;
 
-// team constants
-const size_t NUM_TEAMS = 5;
-
-const char *FROGGER_PATH = "assets/frogger.png";
-const char *LOG_PATH = "assets/log.png";
-const char *BACKGROUND_PATH = "assets/frogger-background.png";
+// Asset paths
 const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
 const char *SOCCER_BALL = "assets/soccer_ball.png";
-const char *BARCA_PATH = "assets/Barca.png";
-const char *REAL_MADRID = "assets/real_madrid.png";
 const char *TEAM_ONE_SPRITE = "assets/players/opposite.png";
 const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
 const char *GOAL_POST = "assets/field/goal_post_1.png";
-const char *TEAM_ROASTER_IMG = "assets/teams/roaster_img.png";
 const char *REF_IMG = "assets/ref-img.png";
 const char *FANS_SOUND_PATH = "assets/fans.wav";
+const char *MAIN_BACKGROUND_PATH = "assets/main_background.png";
+
 
 const char *team_roaster[NUM_TEAMS] = {
    "BEAVER BALLERS",
     "RLC",
     "SOPS",
-    "ICY GOOD",
-    "TED LASSO"
 };
 
 const char *team_forward[NUM_TEAMS] = {
@@ -86,8 +83,9 @@ const char *team_opponent[NUM_TEAMS] = {
    "assets/players/rlc_sprite_opp.png",
    "assets/players/beaver_sprite_opp.png",
 };
-const char *fontpath = "assets/Roboto-Regular.ttf";
 
+
+// Game state enum
 typedef enum {
   TEAM_SELECTION,
   LINE_UP,
@@ -97,17 +95,15 @@ typedef enum {
 } game_state_t;
 
 
-/**
- * Enum representing the ID of a team.
- */
+// Team ID enum
  typedef enum {
   TEAM_ONE,
   TEAM_TWO
 } team_id_t;
 
-/**
- * Struct to hold player information, including their body and team.
- */
+static team_id_t scoring_team = TEAM_ONE;
+
+// Player info struct
  typedef struct {
   body_t *player_body;  // Pointer to the player's body
   team_id_t team;       // Which team the player belongs to
@@ -178,6 +174,22 @@ body_t *make_player(size_t w, size_t h, vector_t center) {
     return player;
 }
 
+// Create a ball
+body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
+  center.y += inner_radius;
+  list_t *c = list_init(BALL_NUM_POINTS, free);
+  for (size_t i = 0; i < BALL_NUM_POINTS; i++) {
+    double angle = 2 * M_PI * i / BALL_NUM_POINTS;
+    vector_t *v = malloc(sizeof(*v));
+    *v = (vector_t){center.x + inner_radius * cos(angle),
+                    center.y + outer_radius * sin(angle)};
+    list_add(c, v);
+  }
+  body_t *ball = body_init(c, 1, BALL_COLOR);
+  return ball;
+}
+
+
 void create_team(scene_t *scene, list_t *team_list, team_id_t team,const char *sprite_path) {
     int direction = (team == TEAM_ONE) ? 1 : -1;
     for (size_t i = 0; i < NUM_PLAYERS; i++) {
@@ -196,33 +208,33 @@ void create_team(scene_t *scene, list_t *team_list, team_id_t team,const char *s
     }
 }
 
-void create_positions(state_t *state, double start_x, team_id_t team){
-   double inital_y = 150.0;
-    size_t idx = 0; 
-    size_t center_players = 0;
- for(size_t i = 0; i < list_size(state->team_players); i++){
+void create_positions(state_t *state, double start_x, team_id_t team, bool is_kickoff_team){
+  double initial_y     = 150.0;
+  size_t idx           = 0;
+  size_t center_count  = 0;
+
+  for (size_t i = 0; i < list_size(state->team_players); i++) {
       player_info_t *info = list_get(state->team_players, i);
-     if(info->team != team){
-      continue;
-     }
-     vector_t position;
-     if(team == TEAM_ONE && center_players < 2){
-       position = (vector_t) {
-        .x = 500,
-        .y = inital_y + center_players * PLAYER_SPACING.y
-     };
-     center_players++;
-     }else{
-      size_t row = idx / PLAYERS_PER_ROW;
-     size_t col = idx % PLAYERS_PER_ROW;
-        position = (vector_t) {
-          .x = start_x + col * PLAYER_SPACING.x,
-          .y = inital_y + row * PLAYER_SPACING.y
-     };
-     }
-     body_set_centroid(info->player_body,position);
-     body_set_velocity(info->player_body,VEC_ZERO);
-     idx++;
+      if (info->team != team) continue;
+
+      vector_t pos;
+      // if this is the kicking team, first two should be in the center
+      if (is_kickoff_team && center_count < 2) {
+          const double center_x = 500.0;
+          const double cy[2]    = {200, 180 };
+          pos = (vector_t){ center_x, cy[center_count] };
+          center_count++;
+      } else {
+          // everyone else lines up in their half
+          size_t row = idx / PLAYERS_PER_ROW;
+          size_t col = idx % PLAYERS_PER_ROW;
+          pos.x = start_x + col * PLAYER_SPACING.x;
+          pos.y = initial_y + row * PLAYER_SPACING.y;
+          idx++;
+      }
+
+      body_set_centroid(info->player_body, pos);
+      body_set_velocity(info->player_body, VEC_ZERO);
   }
 }
 
@@ -235,39 +247,116 @@ body_t  *create_ref(scene_t *scene){
     return ref;
 }
 
-void choose_team_screen (state_t *state){
-     SDL_Rect *txt_rect = sdl_get_rect(300,
-                                        10, 300, 40);
-      asset_make_text(fontpath, *txt_rect,
-                                       "Choose your team", BLUE);
-    asset_make_image(TEAM_ROASTER_IMG, *sdl_get_rect(MIN.x + 230, MIN.y + 50, 500, MAX.y));
-    if(!state->team1_selected){
-        asset_make_text(fontpath, *sdl_get_rect(350, 60, 400, 40), "Player 1: Select your team", BLUE);
-    }else if(!state->team2_selected){
-        asset_make_text(fontpath, *sdl_get_rect(350, 60, 400, 40), "Player 2: Select your team", BLUE);
-    }
-    if(state->team1_selected){
-        char selected[64];
-        sprintf(selected, "Player 1: %s", team_roaster[state->team1]);
-        asset_make_text(fontpath, *sdl_get_rect(750, 10, 250, 30), selected, BLUE);
-    }
-    if(state->team2_selected){
-        char selected2[64];
-        sprintf(selected2, "Player 2: %s", team_roaster[state->team2]);
-        asset_make_text(fontpath, *sdl_get_rect(50, 10, 250, 30), selected2, BLUE);
-    }
-    // size_t start_y = 120;
-    for(size_t i = 0; i < NUM_TEAMS; i++){
-        if((state->team1_selected || i == state->team1) && (state->team2_selected || i == state->team2) ){
-            continue;
-        }
-        char remaining_team[64];
-        sprintf(remaining_team, "[%zu]: %s", i + 1, team_roaster[i]);
-        //  asset_make_text(fontpath, *sdl_get_rect(800, start_y, 300,30), remaining_team, BLUE);
-        //  start_y += 35;
-    }
+TTF_Font* load_font(int size) {
+ return TTF_OpenFont(FONT_PATH, size);
+}
 
-} 
+
+// Team selection screen
+void choose_team_screen(state_t *state) {
+  // Create a semi-transparent background overlay
+  SDL_Rect bg = *sdl_get_rect(0, 0, 1000, 500);
+  SDL_SetRenderDrawColor(sdl_get_renderer(), 0, 48, 0, 200); // Dark green background
+  SDL_RenderFillRect(sdl_get_renderer(), &bg);
+  
+  // Load fonts
+  TTF_Font *title_font = load_font(36);
+  TTF_Font *subtitle_font = load_font(24);
+  TTF_Font *team_font = load_font(28);
+  TTF_Font *instruction_font = load_font(16);
+  
+  // Colors
+  SDL_Color white = {255, 255, 255};
+  SDL_Color highlight = {255, 215, 0}; // Gold for highlights
+  SDL_Color gray = {180, 180, 180};
+  
+  // Title
+  SDL_Surface *title_surf = TTF_RenderText_Solid(title_font, "SOCCER CHAMPIONS", white);
+  SDL_Texture *title_tex = sdl_get_text_texture(title_surf);
+  sdl_render_image(title_tex, sdl_get_rect(300, 50, 400, 50));
+  
+  // Subtitle
+  const char* subtitle = !state->team1_selected ? "Player 1: Select Your Team" : 
+                        (!state->team2_selected ? "Player 2: Select Your Team" : "Ready to Play!");
+  SDL_Surface *subtitle_surf = TTF_RenderText_Solid(subtitle_font, subtitle, highlight);
+  SDL_Texture *subtitle_tex = sdl_get_text_texture(subtitle_surf);
+  sdl_render_image(subtitle_tex, sdl_get_rect(300, 110, 400, 40));
+  
+  // Team options with selection indicators
+  for (int i = 0; i < NUM_TEAMS; i++) {
+      char team_text[64];
+      sprintf(team_text, "[%d] %s", i+1, team_roaster[i]);
+      
+      // Check if this team is selected
+      bool is_team1 = (state->team1_selected && state->team1 == i);
+      bool is_team2 = (state->team2_selected && state->team2 == i);
+      
+      SDL_Color color = is_team1 ? highlight : (is_team2 ? highlight : gray);
+      
+      SDL_Surface *team_surf = TTF_RenderText_Solid(team_font, team_text, color);
+      SDL_Texture *team_tex = sdl_get_text_texture(team_surf);
+      sdl_render_image(team_tex, sdl_get_rect(350, 170 + i*60, 300, 40));
+      
+      SDL_FreeSurface(team_surf);
+      SDL_DestroyTexture(team_tex);
+  }
+  
+  // Display selected teams
+  if (state->team1_selected) {
+      char selected[64];
+      sprintf(selected, "Player 1: %s", team_roaster[state->team1]);
+      SDL_Surface *sel_surf = TTF_RenderText_Solid(instruction_font, selected, white);
+      SDL_Texture *sel_tex = sdl_get_text_texture(sel_surf);
+      sdl_render_image(sel_tex, sdl_get_rect(50, 400, 250, 30));
+      SDL_FreeSurface(sel_surf);
+      SDL_DestroyTexture(sel_tex);
+  }
+  
+  if (state->team2_selected) {
+      char selected[64];
+      sprintf(selected, "Player 2: %s", team_roaster[state->team2]);
+      SDL_Surface *sel_surf = TTF_RenderText_Solid(instruction_font, selected, white);
+      SDL_Texture *sel_tex = sdl_get_text_texture(sel_surf);
+      sdl_render_image(sel_tex, sdl_get_rect(700, 400, 250, 30));
+      SDL_FreeSurface(sel_surf);
+      SDL_DestroyTexture(sel_tex);
+  }
+  
+  // Instructions at bottom
+  SDL_Surface *instr1_surf = TTF_RenderText_Solid(instruction_font, 
+      "Player 1: W,A,S,D to move, Z to pass, X to shoot", white);
+  SDL_Surface *instr2_surf = TTF_RenderText_Solid(instruction_font,
+      "Player 2: Arrow keys to move, M to pass, N to shoot", white);
+  
+  SDL_Texture *instr1_tex = sdl_get_text_texture(instr1_surf);
+  SDL_Texture *instr2_tex = sdl_get_text_texture(instr2_surf);
+  
+  sdl_render_image(instr1_tex, sdl_get_rect(250, 350, 500, 30));
+  sdl_render_image(instr2_tex, sdl_get_rect(250, 380, 500, 30));
+  
+  if (state->team1_selected && state->team2_selected) {
+      SDL_Surface *cont_surf = TTF_RenderText_Solid(subtitle_font, "Press SPACE to Continue", highlight);
+      SDL_Texture *cont_tex = sdl_get_text_texture(cont_surf);
+      sdl_render_image(cont_tex, sdl_get_rect(350, 450, 300, 40));
+      SDL_FreeSurface(cont_surf);
+      SDL_DestroyTexture(cont_tex);
+  }
+  
+  // Clean up
+  SDL_FreeSurface(title_surf);
+  SDL_FreeSurface(subtitle_surf);
+  SDL_FreeSurface(instr1_surf);
+  SDL_FreeSurface(instr2_surf);
+  SDL_DestroyTexture(title_tex);
+  SDL_DestroyTexture(subtitle_tex);
+  SDL_DestroyTexture(instr1_tex);
+  SDL_DestroyTexture(instr2_tex);
+  TTF_CloseFont(title_font);
+  TTF_CloseFont(subtitle_font);
+  TTF_CloseFont(team_font);
+  TTF_CloseFont(instruction_font);
+}
+
 
 void handle_team_controls(char key, key_event_type_t type, state_t *state) {
   player_info_t *target = NULL;
@@ -399,7 +488,7 @@ static vector_t unit(vector_t v) {
   }
 }
 
-static void kick_ball(state_t *state, double speed) {
+static void kick_ball(state_t *state, double speed, double tilt_angle) {
   if (!state->ball_holder) return;
 
   body_t *pbody = state->ball_holder->player_body;
@@ -409,8 +498,8 @@ static void kick_ball(state_t *state, double speed) {
   if (state->in_penalties) {
       // Penalty‐only: always shoot “to the left,” but tilt up/down if the holder was moving vertically
       double tilt = 0.0;
-      if (raw_v.y >  0.001) tilt =  0.2;
-      if (raw_v.y < -0.001) tilt = -0.2;
+      if (raw_v.y >  0.001) tilt =  tilt_angle;
+      if (raw_v.y < -0.001) tilt = -tilt_angle;
       double base_x = -1.0; 
       dir = unit((vector_t){ base_x, tilt });
   }
@@ -573,8 +662,6 @@ static void maybe_grab_ball(state_t *state) {
   }
 }
 
-
-
 static player_info_t *nearest_teammate_in_range(state_t *state, player_info_t *kicker){
   player_info_t *best = NULL;
   double best_d = PASS_SEARCH_RADIUS;          
@@ -603,7 +690,7 @@ static void pass_ball(state_t *state)
     player_info_t *kicker = state->ball_holder;          
     player_info_t *target = nearest_teammate_in_range(state, kicker);
     if (!target) {
-        kick_ball(state, PASS_SPEED);
+        kick_ball(state, PASS_SPEED, 0.0);
         return;
     }
 
@@ -641,25 +728,10 @@ static void maybe_complete_pass(state_t *state)
 
 static void shoot_ball(state_t *state)
 {
-    kick_ball(state, SHOOT_SPEED);  
+    kick_ball(state, SHOOT_SPEED, 0.0);  
 }
 
 
-
-
-body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
-  center.y += inner_radius;
-  list_t *c = list_init(BALL_NUM_POINTS, free);
-  for (size_t i = 0; i < BALL_NUM_POINTS; i++) {
-    double angle = 2 * M_PI * i / BALL_NUM_POINTS;
-    vector_t *v = malloc(sizeof(*v));
-    *v = (vector_t){center.x + inner_radius * cos(angle),
-                    center.y + outer_radius * sin(angle)};
-    list_add(c, v);
-  }
-  body_t *ball = body_init(c, 1, BALL_COLOR);
-  return ball;
-}
 
 void wrap_edges(body_t *body) {
   vector_t centroid = body_get_centroid(body);
@@ -713,7 +785,7 @@ void create_ref_movement(state_t *state){
 
 void team_linup(state_t *state){
   double spacing = 50.0;
-  double y_coord = (MIN.y + MAX.y) / 2.0;
+  double y_coord = 190;
   size_t total = list_size(state->team_players);
   double needed_width = total * spacing;
   double x_coord = 500.0 - needed_width / 2.0;
@@ -732,8 +804,6 @@ void team_linup(state_t *state){
 void handle_create_assets(state_t *state){
                 asset_reset_asset_list();
                 asset_make_image(SOCCER_FIELD_PATH, *sdl_get_rect(MIN.x, MIN.y + 50, MAX.x, MAX.y));
-                asset_make_image(BARCA_PATH, *sdl_get_rect(100, 0, 150, 70));
-                asset_make_image(REAL_MADRID, *sdl_get_rect(700, 0, 150, 70));
                 asset_make_image_with_body(SOCCER_BALL, state->ball);
 }
 
@@ -766,6 +836,158 @@ void handle_team_selection_key(state_t *state, char key, key_event_type_t type){
     }
     return;
 }
+
+void render_game_over(state_t *state) {
+  // Create a semi-transparent overlay
+  SDL_Rect overlay = *sdl_get_rect(0, 0, 1000, 500);
+  SDL_SetRenderDrawColor(sdl_get_renderer(), 0, 0, 0, 200); // Semi-transparent black
+  SDL_RenderFillRect(sdl_get_renderer(), &overlay);
+  
+  TTF_Font *title_font = load_font(48);
+  TTF_Font *result_font = load_font(36);
+  TTF_Font *team_font = load_font(24);
+  
+  SDL_Color gold = {255, 215, 0};
+  SDL_Color white = {255, 255, 255};
+  SDL_Color silver = {192, 192, 192};
+  
+  // Game over title
+  SDL_Surface *title_surf = TTF_RenderText_Solid(title_font, "GAME OVER", gold);
+  SDL_Texture *title_tex = sdl_get_text_texture(title_surf);
+  sdl_render_image(title_tex, sdl_get_rect(350, 100, 300, 60));
+  
+  // Final score
+  char score_text[32];
+  sprintf(score_text, "Final Score: %d - %d", (int)state->score_one, (int)state->score_two);
+  SDL_Surface *score_surf = TTF_RenderText_Solid(result_font, score_text, white);
+  SDL_Texture *score_tex = sdl_get_text_texture(score_surf);
+  sdl_render_image(score_tex, sdl_get_rect(300, 180, 400, 50));
+  
+  // Winner announcement
+  const char* result_text;
+  SDL_Color result_color;
+  
+  if (state->score_one > state->score_two) {
+      result_text = "Winner: ";
+      result_color = gold;
+      
+      SDL_Surface *winner_surf = TTF_RenderText_Solid(team_font, result_text, result_color);
+      SDL_Texture *winner_tex = sdl_get_text_texture(winner_surf);
+      sdl_render_image(winner_tex, sdl_get_rect(350, 250, 100, 40));
+      
+      SDL_Surface *team_surf = TTF_RenderText_Solid(team_font, team_roaster[state->team1], white);
+      SDL_Texture *team_tex = sdl_get_text_texture(team_surf);
+      sdl_render_image(team_tex, sdl_get_rect(450, 250, 200, 40));
+      
+      SDL_FreeSurface(winner_surf);
+      SDL_FreeSurface(team_surf);
+      SDL_DestroyTexture(winner_tex);
+      SDL_DestroyTexture(team_tex);
+  } 
+  else if (state->score_two > state->score_one) {
+      result_text = "Winner: ";
+      result_color = gold;
+      
+      SDL_Surface *winner_surf = TTF_RenderText_Solid(team_font, result_text, result_color);
+      SDL_Texture *winner_tex = sdl_get_text_texture(winner_surf);
+      sdl_render_image(winner_tex, sdl_get_rect(350, 250, 100, 40));
+      
+      SDL_Surface *team_surf = TTF_RenderText_Solid(team_font, team_roaster[state->team2], white);
+      SDL_Texture *team_tex = sdl_get_text_texture(team_surf);
+      sdl_render_image(team_tex, sdl_get_rect(450, 250, 200, 40));
+      
+      SDL_FreeSurface(winner_surf);
+      SDL_FreeSurface(team_surf);
+      SDL_DestroyTexture(winner_tex);
+      SDL_DestroyTexture(team_tex);
+  } 
+  else {
+      result_text = "It's a draw!";
+      result_color = silver;
+      
+      SDL_Surface *draw_surf = TTF_RenderText_Solid(team_font, result_text, result_color);
+      SDL_Texture *draw_tex = sdl_get_text_texture(draw_surf);
+      sdl_render_image(draw_tex, sdl_get_rect(400, 250, 200, 40));
+      
+      if (state->in_penalties) {
+          char penalty_text[64];
+          sprintf(penalty_text, "Penalties: %d - %d", 
+                  state->penalty_score_one, state->penalty_score_two);
+          SDL_Surface *pen_surf = TTF_RenderText_Solid(team_font, penalty_text, white);
+          SDL_Texture *pen_tex = sdl_get_text_texture(pen_surf);
+          sdl_render_image(pen_tex, sdl_get_rect(350, 300, 300, 40));
+          SDL_FreeSurface(pen_surf);
+          SDL_DestroyTexture(pen_tex);
+      }
+      
+      SDL_FreeSurface(draw_surf);
+      SDL_DestroyTexture(draw_tex);
+  }
+  
+  // Clean up
+  SDL_FreeSurface(title_surf);
+  SDL_FreeSurface(score_surf);
+  SDL_DestroyTexture(title_tex);
+  SDL_DestroyTexture(score_tex);
+  TTF_CloseFont(title_font);
+  TTF_CloseFont(result_font);
+  TTF_CloseFont(team_font);
+}
+
+void show_goal_celebration(state_t *state, team_id_t scoring_team) {
+  // Create a semi-transparent overlay
+  SDL_Rect overlay = *sdl_get_rect(0, 0, 1000, 500);
+  SDL_SetRenderDrawColor(sdl_get_renderer(), 0, 0, 0, 150);
+  SDL_RenderFillRect(sdl_get_renderer(), &overlay);
+  
+  TTF_Font *goal_font = load_font(72);
+  TTF_Font *team_font = load_font(36);
+  
+  SDL_Color gold = {255, 215, 0};
+  SDL_Color white = {255, 255, 255};
+  
+  // GOAL! text
+  SDL_Surface *goal_surf = TTF_RenderText_Solid(goal_font, "GOAL!", gold);
+  SDL_Texture *goal_tex = sdl_get_text_texture(goal_surf);
+  
+  // Animate the GOAL! text (make it pulse/grow)
+  static double scale = 1.0;
+  static int direction = 1;
+  scale += direction * 0.05;
+  if (scale > 1.3) direction = -1;
+  if (scale < 1.0) direction = 1;
+  
+  int width = 300 * scale;
+  int height = 100 * scale;
+  sdl_render_image(goal_tex, sdl_get_rect(500 - width/2, 200 - height/2, width, height));
+  
+  // Show which team scored
+  const char* team_name = (scoring_team == TEAM_ONE) ? 
+                         team_roaster[state->team1] : team_roaster[state->team2];
+  
+  SDL_Surface *team_surf = TTF_RenderText_Solid(team_font, team_name, white);
+  SDL_Texture *team_tex = sdl_get_text_texture(team_surf);
+  sdl_render_image(team_tex, sdl_get_rect(400, 280, 200, 50));
+  
+  // Show current score
+  char score_text[32];
+  sprintf(score_text, "%d - %d", (int)state->score_one, (int)state->score_two);
+  SDL_Surface *score_surf = TTF_RenderText_Solid(team_font, score_text, white);
+  SDL_Texture *score_tex = sdl_get_text_texture(score_surf);
+  sdl_render_image(score_tex, sdl_get_rect(450, 340, 100, 50));
+  
+  // Clean up
+  SDL_FreeSurface(goal_surf);
+  SDL_FreeSurface(team_surf);
+  SDL_FreeSurface(score_surf);
+  SDL_DestroyTexture(goal_tex);
+  SDL_DestroyTexture(team_tex);
+  SDL_DestroyTexture(score_tex);
+  TTF_CloseFont(goal_font);
+  TTF_CloseFont(team_font);
+}
+
+
 
 
 bool check_penalty_winner(state_t *state) {
@@ -1052,8 +1274,8 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
      state->stage = GAME_STARTED;
      asset_make_audio(FANS_SOUND_PATH,-1);
     body_set_centroid(state->referee, (vector_t){500,100});
-    create_positions(state, 150, state->team1);
-    create_positions(state, 750, state->team2);
+    create_positions(state, 150, state->team1, true);
+    create_positions(state, 750, state->team2, false);
     return;
   }
 
@@ -1093,6 +1315,62 @@ void on_key(char key, key_event_type_t type, double held_time, state_t *state) {
     }
     return;
   }
+}
+
+
+void render_scoreboard(state_t *state) {
+  // Create a semi-transparent overlay for the scoreboard
+  SDL_Rect score_bg = *sdl_get_rect(400, 0, 200, 50);
+  SDL_SetRenderDrawColor(sdl_get_renderer(), 0, 0, 0, 128); // Semi-transparent black
+  SDL_RenderFillRect(sdl_get_renderer(), &score_bg);
+  
+  // Load fonts
+  TTF_Font *timer_font = load_font(20);
+  TTF_Font *score_font = load_font(32);
+  TTF_Font *team_font = load_font(18);
+  
+  // Define colors
+  SDL_Color white = {255, 255, 255};
+  SDL_Color team1_color = {30, 144, 255}; // Blue
+  SDL_Color team2_color = {220, 20, 60};  // Red
+  
+  // Render timer
+  char timer_text[32];
+  sprintf(timer_text, "%02d:%02d", (int)state->time_elapsed / 60, (int)state->time_elapsed % 60);
+  SDL_Surface *timer_surf = TTF_RenderText_Solid(timer_font, timer_text, white);
+  SDL_Texture *timer_tex = sdl_get_text_texture(timer_surf);
+  sdl_render_image(timer_tex, sdl_get_rect(450, 5, 100, 30));
+  
+  // Render team names and scores
+  char score_text[16];
+  sprintf(score_text, "%d - %d", (int)state->score_one, (int)state->score_two);
+  
+  SDL_Surface *score_surf = TTF_RenderText_Solid(score_font, score_text, white);
+  SDL_Texture *score_tex = sdl_get_text_texture(score_surf);
+  sdl_render_image(score_tex, sdl_get_rect(450, 25, 100, 40));
+  
+  // Team names (shortened for display)
+  SDL_Surface *team1_surf = TTF_RenderText_Solid(team_font, team_roaster[state->team1], team1_color);
+  SDL_Surface *team2_surf = TTF_RenderText_Solid(team_font, team_roaster[state->team2], team2_color);
+  
+  SDL_Texture *team1_tex = sdl_get_text_texture(team1_surf);
+  SDL_Texture *team2_tex = sdl_get_text_texture(team2_surf);
+  
+  sdl_render_image(team1_tex, sdl_get_rect(330, 30, 120, 25));
+  sdl_render_image(team2_tex, sdl_get_rect(550, 30, 120, 25));
+  
+  // Clean up
+  SDL_FreeSurface(timer_surf);
+  SDL_FreeSurface(score_surf);
+  SDL_FreeSurface(team1_surf);
+  SDL_FreeSurface(team2_surf);
+  SDL_DestroyTexture(timer_tex);
+  SDL_DestroyTexture(score_tex);
+  SDL_DestroyTexture(team1_tex);
+  SDL_DestroyTexture(team2_tex);
+  TTF_CloseFont(timer_font);
+  TTF_CloseFont(score_font);
+  TTF_CloseFont(team_font);
 }
 
 
@@ -1160,7 +1438,10 @@ state_t *emscripten_init() {
 bool emscripten_main(state_t *state) {
   sdl_clear();
   double dt = time_since_last_tick();
-  state->time_elapsed += dt;
+  if (state->stage == GAME_STARTED && !state->game_over) {
+    state->time_elapsed += dt;
+  }
+
 
   switch (state->stage) {
       case TEAM_SELECTION: {
@@ -1189,7 +1470,7 @@ bool emscripten_main(state_t *state) {
       case GAME_STARTED: {
           if (!state->game_over) {
               // --- 1) Check for 20-second timeout ---
-              if (state->time_elapsed >= 20.0) {
+              if (state->time_elapsed >= 10.0) {
                   state->game_over = true;
                   state->stage = GAME_OVER;
                   // You could print final scores here if desired:
@@ -1212,7 +1493,7 @@ bool emscripten_main(state_t *state) {
                   }
 
                   // Draw timer + scores at top
-                  TTF_Font *Sans = TTF_OpenFont(fontpath, 24);
+                  TTF_Font *Sans = TTF_OpenFont(FONT_PATH, 24);
                   SDL_Color black = {0, 0, 0};
                   char timer_text[64];
                   char score_one_text[64];
@@ -1244,7 +1525,7 @@ bool emscripten_main(state_t *state) {
                   TTF_CloseFont(Sans);
 
                   {
-                    TTF_Font *SansBig = TTF_OpenFont(fontpath, 48);
+                    TTF_Font *SansBig = TTF_OpenFont(FONT_PATH, 48);
                     SDL_Color red = {1, 0, 0};
                     SDL_Surface *freeSurf = TTF_RenderText_Solid(SansBig, "Free kick", red);
                     SDL_Rect freeRect = *sdl_get_rect(450, 200, 200, 60);
@@ -1340,13 +1621,21 @@ bool emscripten_main(state_t *state) {
                   vector_t bc = body_get_centroid(state->ball);
 
                   if (bc.x < 0) {
-                      bool in_left_goal = (bc.y > 180 && bc.y < 240);
+                      bool in_left_goal = (bc.y > 180 && bc.y < 200);
                       if (in_left_goal) {
                           state->score_two += 1;
                           printf("GOAL! Team Two now %.0f – %.0f\n",
                                  state->score_one, state->score_two);
+                                 celebration_timer = 3.0;
+                                 scoring_team = TEAM_TWO;
+                                 // Reset all players to their starting positions
+                                 bool one_kicks = (scoring_team == TEAM_TWO);
+                                  bool two_kicks = (scoring_team == TEAM_ONE);
+                                  create_positions(state, 150, TEAM_ONE, one_kicks);
+                                  create_positions(state, 750, TEAM_TWO, two_kicks);
+                                            
                           // Reset ball to center
-                          body_set_centroid(state->ball, (vector_t){500, 250});
+                          body_set_centroid(state->ball, (vector_t){500, 190});
                           body_set_velocity(state->ball, (vector_t){0, 0});
                           state->ball_holder = NULL;
                       } else {
@@ -1359,13 +1648,20 @@ bool emscripten_main(state_t *state) {
                   }
                   // Right edge
                   else if (bc.x > 1000) {
-                      bool in_right_goal = (bc.y > 180 && bc.y < 240);
+                      bool in_right_goal = (bc.y > 180 && bc.y < 200);
                       if (in_right_goal) {
                           state->score_one += 1;
                           printf("GOAL! Team One now %.0f – %.0f\n",
                                  state->score_one, state->score_two);
                           // Reset ball to center
-                          body_set_centroid(state->ball, (vector_t){500, 250});
+                          celebration_timer = 3.0; // Show for 3 seconds
+                          scoring_team = TEAM_ONE;
+                          // Reset all players to their starting positions
+                          bool one_kicks = (scoring_team == TEAM_TWO);
+                          bool two_kicks = (scoring_team == TEAM_ONE);
+                          create_positions(state, 150, TEAM_ONE, one_kicks);
+                          create_positions(state, 750, TEAM_TWO, two_kicks);
+                          body_set_centroid(state->ball, (vector_t){500, 190});
                           body_set_velocity(state->ball, (vector_t){0, 0});
                           state->ball_holder = NULL;
                       } else {
@@ -1376,48 +1672,30 @@ bool emscripten_main(state_t *state) {
                           }
                       }
                   }
+                  render_scoreboard(state);
+                  if (celebration_timer > 0) {
+                    celebration_timer -= dt;
+                    show_goal_celebration(state, scoring_team);
+                }
+                sdl_show();
+  
               }
 
-              // --- 5) Draw timer + scores each frame ---
-              TTF_Font *Sans2 = TTF_OpenFont(fontpath, 24);
-              SDL_Color black2 = {0, 0, 0};
-              char timer_text2[64];
-              char score_one_text2[64];
-              char score_two_text2[64];
-
-              sprintf(timer_text2, "Time: %.0f", state->time_elapsed);
-              sprintf(score_one_text2, "%.0f", state->score_one);
-              sprintf(score_two_text2, "%.0f", state->score_two);
-
-              // Draw timer
-              SDL_Surface *surfTimer = TTF_RenderText_Solid(Sans2, timer_text2, black2);
-              SDL_Texture *texTimer = render_text(surfTimer, state->Message_rect);
-              sdl_render_image(texTimer, state->Message_rect);
-
-              // Draw scores
-              sdl_render_image(
-                render_text(
-                  TTF_RenderText_Solid(Sans2, score_one_text2, black2),
-                  sdl_get_rect(250, 0, 50, 50)
-                ),
-                sdl_get_rect(250, 0, 50, 50)
-              );
-              sdl_render_image(
-                render_text(
-                  TTF_RenderText_Solid(Sans2, score_two_text2, black2),
-                  sdl_get_rect(850, 0, 50, 50)
-                ),
-                sdl_get_rect(850, 0, 50, 50)
-              );
-
-              sdl_show();
+            return false;
               
           }
-          return false;
           
       }
 
       case GAME_OVER: {
+        list_t *body_assets = asset_get_asset_list();
+        for (size_t i = 0; i < list_size(body_assets); i++) {
+            asset_render(list_get(body_assets, i));
+        }
+        
+        // Then render the game over screen
+        render_game_over(state);
+
           if (!state->is_printed) {
               printf("Score one: %.0f\n", state->score_one);
               printf("Score two: %.0f\n", state->score_two);
@@ -1429,6 +1707,7 @@ bool emscripten_main(state_t *state) {
               setup_penalty_shootout(state);
               return false;
           }
+          sdl_show();
           return true;
       }
 
@@ -1439,7 +1718,7 @@ bool emscripten_main(state_t *state) {
           }
 
           {
-              TTF_Font *Sans3 = TTF_OpenFont(fontpath, 24);
+              TTF_Font *Sans3 = TTF_OpenFont(FONT_PATH, 24);
               SDL_Color black3 = {0, 0, 0};
               char text[64];
               sprintf(text, "PEN: %d - %d",
@@ -1452,7 +1731,14 @@ bool emscripten_main(state_t *state) {
           vector_t v = body_get_velocity(state->ball);
           if (fabs(v.x) < 1e-3 && fabs(v.y) < 1e-3) {
               if (state->want_penalty_kick) {
-                  kick_ball(state, SHOOT_SPEED);
+                  double r = rand_double(0.0, 1.0);
+                  bool scored = (r < PENALTY_SUCCESS_RATE);
+                  if (scored) {
+                    // normal kick toward goal
+                    kick_ball(state, SHOOT_SPEED, 0.2);
+                  } else {
+                    kick_ball(state, SHOOT_SPEED, 0.7);
+                  }
                   state->want_penalty_kick = false;
               }
           } else {
