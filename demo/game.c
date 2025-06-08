@@ -709,10 +709,10 @@ static void pass_ball(state_t *state)
     body_set_centroid(state->ball,
         (vector_t){kc.x + dir.x*POSSESSION_RADIUS,
                    kc.y + dir.y*POSSESSION_RADIUS});
-    asset_make_audio(KICK_SOUND_PATH,1);
 
     body_set_velocity(state->ball,
     (vector_t){dir.x*PASS_SPEED, dir.y*PASS_SPEED});
+    asset_make_audio(KICK_SOUND_PATH,1);
 }
 
 static void maybe_complete_pass(state_t *state)
@@ -1474,7 +1474,7 @@ bool emscripten_main(state_t *state) {
       case GAME_STARTED: {
           if (!state->game_over) {
               // --- 1) Check for 20-second timeout ---
-              if (state->time_elapsed >= 3.0) {
+              if (state->time_elapsed >= 90.0) {
                   state->game_over = true;
                   state->stage = GAME_OVER;
                   // You could print final scores here if desired:
@@ -1763,12 +1763,6 @@ bool emscripten_main(state_t *state) {
 
   return false;
 }
-
-
-
-
-
-
 
 void emscripten_free(state_t *state) {
   list_free(asset_get_asset_list());
