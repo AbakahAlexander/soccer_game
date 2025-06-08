@@ -750,11 +750,11 @@ void wrap_edges(body_t *body) {
   } else if (centroid.x < MIN.x) {
     centroid.x = MIN.x;
     velocity.x = -velocity.x;
-  } else if (centroid.y > MAX.y) {
-    centroid.y = MAX.y;
+  } else if (centroid.y > MAX.y - 50) {
+    centroid.y = MAX.y - 50;
     velocity.y = -velocity.y;
-  } else if (centroid.y < MIN.y) {
-    centroid.y = MIN.y;
+  } else if (centroid.y < MIN.y + 20) {
+    centroid.y = MIN.y + 20;
     velocity.y = -velocity.y;
   }
   body_set_centroid(body, centroid);
@@ -1612,6 +1612,14 @@ bool emscripten_main(state_t *state) {
             }
 
               scene_tick(state->scene, dt);
+
+              for (size_t i = 0; i < list_size(state->team_players); i++) {
+                player_info_t *p = list_get(state->team_players, i);
+                wrap_edges(p->player_body);
+            }
+            if (state->referee) {
+              wrap_edges(state->referee);
+          }
 
               {
                 vector_t bc = body_get_centroid(state->ball);
