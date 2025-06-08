@@ -30,6 +30,12 @@ void asset_make_image(const char *filepath, SDL_Rect bounding_box);
  * indefinetely
  */
 void asset_make_audio(const char *filepath, ssize_t replay);
+/**
+ * Creates a sound chunk and plays it on a certain channel
+ * @param audiopath the filepath to the image file
+ * indefinetely
+ */
+void asset_play_sound(const char *audiopath);
 
 /**
  * Allocates memory for an image asset with an attached body and adds it
