@@ -31,6 +31,8 @@ typedef struct image_asset {
 typedef struct audio_asset {
   asset_t base;
   Mix_Music *music;
+  Mix_Chunk *chunk;
+  bool is_background;
 } audio_asset_t;
 
 /**
@@ -97,14 +99,27 @@ void asset_make_audio(const char *path, ssize_t replay){
   list_add(ASSET_LIST, &asset->base);
 }
 
-void asset_play_sound(const char *path) {
-    Mix_Chunk *sound = Mix_LoadWAV(path);
-    if (!sound) {
-        printf("Sound load error: %s\n", Mix_GetError());
+void asset_make_sound_chunks(const char *path) {
+    SDL_Rect *box = sdl_get_rect(0, 0, 0, 0);
+    audio_asset_t *asset = (audio_asset_t *)asset_init(ASSET_AUDIO, *box);
+    
+    asset->chunk = Mix_LoadWAV(path);
+    if (!asset->chunk) {
+        printf("Can't load the sound");
+        free(asset);
         return;
     }
-    Mix_PlayChannel(-1, sound, 0);
-    Mix_FreeChunk(sound);
+    
+    // Play on first available channel, once
+    int channel = Mix_PlayChannel(-1, asset->chunk, 0);
+    if (channel == -1) {
+        printf("Error with channels");
+        Mix_FreeChunk(asset->chunk);
+        free(asset);
+        return;
+    }
+    
+    list_add(ASSET_LIST, &asset->base);
 }
 
 void asset_free_audio(Mix_Music *music) {
