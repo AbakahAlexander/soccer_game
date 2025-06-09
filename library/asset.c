@@ -133,7 +133,7 @@ void asset_make_text(const char *filepath, SDL_Rect bounding_box,
                      const char *text, color_t color) {
   text_asset_t *asset = (text_asset_t *)asset_init(ASSET_TEXT, bounding_box);
   asset->font = asset_cache_obj_get_or_create(ASSET_TEXT, filepath);
-  asset->text = text;
+  asset->text = strdup(text);
   asset->color = color;
   list_add(ASSET_LIST, &asset->base);
 }
@@ -185,8 +185,43 @@ void asset_render(asset_t *asset) {
   }
 }
 
+void asset_render_all() {
+    list_t *assets = asset_get_asset_list();
+    for (size_t i = 0; i < list_size(assets); i++) {
+        asset_render(list_get(assets, i));
+    }
+}
+
+void asset_render_direct_text(const char *filepath, SDL_Rect bounding_box,
+                             const char *text, color_t color){
+   TTF_Font *font = asset_cache_obj_get_or_create(ASSET_TEXT, filepath);
+    if (!font) {
+        printf("Can't load font: %s\n", filepath);
+        return;
+    }
+    SDL_Surface *surf_msg = TTF_RenderText_Solid(font, text, color_to_sdl_color(color));
+    if (!surf_msg) {
+        printf("Failed to render text: %s\n", TTF_GetError());
+        return;
+    }
+    SDL_Texture *msg = sdl_get_text_texture(surf_msg);
+    if (!msg) {
+        printf("Failed to create text texture\n");
+        SDL_FreeSurface(surf_msg);
+        return;
+    }
+    
+    sdl_render_image(msg, &bounding_box);
+    SDL_FreeSurface(surf_msg);
+    SDL_DestroyTexture(msg);
+}
+
 void asset_destroy(asset_t *asset) { 
-   if (asset->type == ASSET_AUDIO) {
+  if (asset->type == ASSET_TEXT) {
+        text_asset_t *text = (text_asset_t *)asset;
+        free((char *)text->text);  
+    }
+   else if (asset->type == ASSET_AUDIO) {
     audio_asset_t *audio = (audio_asset_t *)asset;
     if (audio->music) {
       Mix_HaltMusic(); 

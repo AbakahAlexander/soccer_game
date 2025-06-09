@@ -61,6 +61,17 @@ void asset_make_image_with_body(const char *filepath, body_t *body);
  */
 void asset_make_text(const char *filepath, SDL_Rect bounding_box,
                      const char *text, color_t color);
+/**
+ * Allocates memory for a text asset with the given parameters and
+ *  directly renders it
+ * @param filepath the filepath to the .ttf file
+ * @param bounding_box the bounding box containing the location and dimensions
+ * of the text when it is rendered
+ * @param text the text to render
+ * @param color the color of the text
+ */
+void asset_render_direct_text(const char *filepath, SDL_Rect bounding_box,
+                     const char *text, color_t color);
 
 /**
  * Resets the internal asset list by freeing all assets and creating a new empty
@@ -89,6 +100,10 @@ void asset_remove_body(body_t *body);
  * @param asset the asset to render
  */
 void asset_render(asset_t *asset);
+/**
+ * Renders all existing asset to the screen.
+ */
+void asset_render_all();
 
 /**
  * Frees the memory allocated for the asset.
