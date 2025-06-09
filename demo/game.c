@@ -30,34 +30,21 @@ const vector_t BASE_OBJ_VEL = {30, 0};
 const double EXTRA_VEL_MULT = 10;
 const double VEL_MULT_PROB = 0.2;
 
-const double OUTER_RADIUS = 15;
-const double INNER_RADIUS = 15;
-const size_t PLAYER_HEIGHT = 30;
-const vector_t PLAYER_WIDTH = {30, 70};
-const vector_t PLAYER_SPACING = {100, 100};
-const size_t PLAYERS_PER_ROW = 2;
-const size_t BALL_NUM_POINTS = 20;
-
 static const double POSSESSION_RADIUS = 40.0;
 static const double PASS_SPEED = 250;
 static const double SHOOT_SPEED = 450;
 static const double CATCHABLE_SPEED = 40.0;
 static const double PASS_SEARCH_RADIUS = 1000.0;
-static double celebration_timer = 0.0;
+static double GOAL_DELAY_TIMER = 0.0;
+static double GAME_OVER_DELAY = 3.0;
 static const double PENALTY_SUCCESS_RATE = 0.10;
-const color_t PLAYER_COLOR = (color_t){0.2, 0.2, 0.3};
-const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
 
 // Team configuration constants
-const int16_t H_STEP = 20;
-const int16_t V_STEP = 40;
-const size_t ROWS = 3;
 const size_t NUM_PLAYERS = 6;
-const size_t BODY_ASSETS = 2;
 const size_t NUM_TEAMS = 3;
 
 // Asset paths
-const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
+
 const char *SOCCER_BALL = "assets/soccer_ball.png";
 const char *TEAM_ONE_SPRITE = "assets/players/opposite.png";
 const char *TEAM_TWO_SPRITE = "assets/players/front_direction.png";
@@ -68,18 +55,18 @@ const char *REF_SOUND_PATH = "assets/sound/ref.wav";
 const char *KICK_SOUND_PATH = "assets/sound/kick.wav";
 const char *MAIN_BACKGROUND_PATH = "assets/main_background.png";
 
-const char *team_roaster[NUM_TEAMS] = {
+const char *team_roaster[] = {
     "BEAVER BALLERS",
     "COSMICS FC",
     "TED LASSO FC",
 };
 
-const char *team_forward[NUM_TEAMS] = {
+const char *team_forward[] = {
     "assets/players/beaver_sprite_forw.png",
     "assets/players/rlc_sprite_forw.png",
     "assets/players/front_direction.png",
 };
-const char *team_opponent[NUM_TEAMS] = {
+const char *team_opponent[] = {
     "assets/players/beaver_sprite_opp.png",
     "assets/players/rlc_sprite_opp.png",
     "assets/players/opposite.png",
@@ -152,7 +139,9 @@ struct state
   bool want_penalty_kick;
 };
 
-// Import functions from the other files
+// we couldn't split these into .h and .c files as we were getting compilation
+// errors. We decided to create these .c files here as game.c had become very large
+// to work with. 
 #include "game_entities.c"
 #include "game_physics.c"
 #include "game_state.c"
@@ -213,7 +202,7 @@ state_t *emscripten_init()
 void reset_after_goal(state_t *state, team_id_t scorer)
 {
   scoring_team = scorer;
-  celebration_timer = 3.0;
+  GOAL_DELAY_TIMER = 3.0;
 
   bool one_kicks = scorer == TEAM_TWO;
   bool two_kicks = scorer == TEAM_ONE;
@@ -361,7 +350,7 @@ bool emscripten_main(state_t *state)
     if (!state->game_over)
     {
       // --- 1) Check for 90-second timeout ---
-      if (state->time_elapsed >= 90.0)
+      if (state->time_elapsed >= 10.0)
       {
         state->game_over = true;
         state->stage = GAME_OVER;
@@ -409,9 +398,9 @@ bool emscripten_main(state_t *state)
       handle_vertical_bounds(state);
       handle_goal_boundaries(state);
 
-        if (celebration_timer > 0)
+        if (GOAL_DELAY_TIMER > 0)
         {
-          celebration_timer -= dt;
+          GOAL_DELAY_TIMER -= dt;
           show_goal_celebration(state, scoring_team);
         }
       
@@ -421,11 +410,7 @@ bool emscripten_main(state_t *state)
 
   case GAME_OVER:
   {
-    asset_render_all();
-
     // Then render the game over screen
-
-    render_game_over(state);
     if (state->score_one == state->score_two && !state->in_penalties)
     {
       state->stage = PENALTIES;
@@ -433,7 +418,14 @@ bool emscripten_main(state_t *state)
       setup_penalty_shootout(state);
       return false;
     }
-    return true;
+     if (GAME_OVER_DELAY > 0)
+        {
+          GAME_OVER_DELAY -= dt;
+          render_game_over(state);
+        }else{
+   return true;
+        }
+ 
   }
 
   case PENALTIES:

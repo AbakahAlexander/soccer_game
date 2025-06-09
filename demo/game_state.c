@@ -23,6 +23,7 @@ static const double SIDELINE_PLAYERS_X_TEAM2 = 100;
 static const double GOAL_KICK_X_TEAM1 = 130;
 static const double GOAL_KICK_X_TEAM2 = 870;
 static const double GOAL_KICK_Y = 200;
+const char *SOCCER_FIELD_PATH = "assets/soccer-field-307046_1280.png";
 
 /**
  * Calculates the distance between two points.
@@ -375,7 +376,7 @@ void pass_ball(state_t *state) {
         dir.y * PASS_SPEED
     });
     
-    asset_make_audio(KICK_SOUND_PATH, 1);
+    asset_make_sound_chunks(KICK_SOUND_PATH);
 }
 
 /**
