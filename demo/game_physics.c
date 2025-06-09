@@ -1,21 +1,6 @@
 #include <math.h>
 #include <stdlib.h>
 
-static double distance_between(vector_t player, vector_t ball) {
-  vector_t dist = {player.x - ball.x, player.y - ball.y};
-  return sqrt(dist.x * dist.x + dist.y * dist.y);
-}
-
-static vector_t unit(vector_t v) {
-  double n = sqrt(v.x*v.x + v.y*v.y);
-  if (n < 0.001){
-    return (vector_t){1,0};
-  }
-  else {
-    return (vector_t){v.x/n, v.y/n};
-  }
-}
-
 void wrap_edges(body_t *body) {
   vector_t centroid = body_get_centroid(body);
   vector_t velocity = body_get_velocity(body);
