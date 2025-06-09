@@ -1,6 +1,6 @@
 # Caltech Sunday Soccer League - Feature Guide
 
-## Core Gameplay Features
+## How to use the game
 
 ### Team Selection
 - Players can choose from 3 different teams (BEAVER BALLERS, COSMICS FC, TED LASSO FC)
@@ -37,13 +37,13 @@
 - Player 2: Press B to substitute a random player
 - New player enters from the sideline with fresh graphics
 
-### Match Flow
+### Game progression
 - Line-up at start of match shows both teams before kickoff
 - Press Enter to start the game after lineup
 - Timer counts up throughout the match
 - Game transitions to penalties if tied at end of regulation
 
-### Game Events
+### Events
 - Goal detection with celebration animations
 - Corner kicks when ball crosses end line (last touched by defending team)
 - Goal kicks when ball crosses end line (last touched by attacking team)
