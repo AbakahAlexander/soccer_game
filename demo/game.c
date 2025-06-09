@@ -361,7 +361,7 @@ bool emscripten_main(state_t *state)
     if (!state->game_over)
     {
       // --- 1) Check for 90-second timeout ---
-      if (state->time_elapsed >= 90.0)
+      if (state->time_elapsed >= 3.0)
       {
         state->game_over = true;
         state->stage = GAME_OVER;
