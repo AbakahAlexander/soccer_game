@@ -16,92 +16,44 @@ const color_t BALL_COLOR = (color_t){0.1, 0.9, 0.2};
 
 // Function declarations
 static double rand_double(double low, double high);
-static bool add_vertex_to_shape(list_t *shape, double x, double y) {
-    // Allocate memory for a new vertex
-    vector_t *vertex = malloc(sizeof(vector_t));
-    if (vertex == NULL) {
-        // Memory allocation failed
-        return false;
-    }
-    
-    // Set the coordinates and add to the shape list
-    *vertex = (vector_t){x, y};
-    list_add(shape, vertex);
-    return true;
-}
-static list_t *create_rectangle(double width, double height) {
-    // Initialize a list to hold 4 vertices
-    list_t *shape = list_init(4, free);
-    
-    // Add the four corners of the rectangle
-    if (!add_vertex_to_shape(shape, 0, 0) ||          // Bottom-left
-        !add_vertex_to_shape(shape, width, 0) ||      // Bottom-right
-        !add_vertex_to_shape(shape, width, height) || // Top-right
-        !add_vertex_to_shape(shape, 0, height)) {     // Top-left
-        
-        // If any vertex allocation failed, clean up and return NULL
-        list_free(shape);
-        return NULL;
-    }
-    
-    return shape;
-}
-body_t *make_player(size_t w, size_t h, vector_t center) {
-    // Create a rectangular shape for the player
-    list_t *shape = create_rectangle(w, h);
-    if (shape == NULL) {
-        fprintf(stderr, "Failed to create player shape\n");
-        return NULL;
-    }
 
-    // Create a body with the shape and a dark gray color
+body_t *make_player(size_t w, size_t h, vector_t center) {
+    list_t *shape = list_init(4, free);
+    vector_t *v1 = malloc(sizeof(vector_t));
+    *v1 = (vector_t){0, 0}; list_add(shape, v1);
+    vector_t *v2 = malloc(sizeof(vector_t));
+    *v2 = (vector_t){w, 0}; list_add(shape, v2);
+    vector_t *v3 = malloc(sizeof(vector_t));
+    *v3 = (vector_t){w, h}; list_add(shape, v3);
+    vector_t *v4 = malloc(sizeof(vector_t));
+    *v4 = (vector_t){0, h}; list_add(shape, v4);
+
     body_t *player = body_init(shape, 1, (color_t){0.2, 0.2, 0.3});
-    
-    // Position the player at the specified center
     body_set_centroid(player, center);
     return player;
 }
-// Create a ball
+
 body_t *make_ball(double outer_radius, double inner_radius, vector_t center) {
-    // Adjust center position to account for radius
-    center.y += inner_radius;
-    
-    // Create a list to hold the vertices of the ball
-    list_t *ball_shape = list_init(BALL_NUM_POINTS, free);
-    
-    // Generate vertices in a circle around the center
-    for (size_t i = 0; i < BALL_NUM_POINTS; i++) {
-        // Calculate angle for this vertex (evenly distributed around 360 degrees)
-        double angle = 2 * M_PI * i / BALL_NUM_POINTS;
-        
-        // Calculate position using parametric equation of an ellipse
-        if (!add_vertex_to_shape(
-                ball_shape,
-                center.x + inner_radius * cos(angle),  // x coordinate
-                center.y + outer_radius * sin(angle)   // y coordinate
-            )) {
-            // If vertex creation failed, clean up and return NULL
-            list_free(ball_shape);
-            return NULL;
-        }
-    }
-    
-    // Initialize a body with the ball shape and color
-    body_t *ball = body_init(ball_shape, 1, BALL_COLOR);
-    return ball;
+  center.y += inner_radius;
+  list_t *c = list_init(BALL_NUM_POINTS, free);
+  for (size_t i = 0; i < BALL_NUM_POINTS; i++) {
+    double angle = 2 * M_PI * i / BALL_NUM_POINTS;
+    vector_t *v = malloc(sizeof(*v));
+    *v = (vector_t){center.x + inner_radius * cos(angle),
+                    center.y + outer_radius * sin(angle)};
+    list_add(c, v);
+  }
+  body_t *ball = body_init(c, 1, BALL_COLOR);
+  return ball;
 }
+
 static body_t *create_player_with_sprite(scene_t *scene, double width, double height, 
                                         vector_t position, const char *sprite_path) {
-    // Create the player body
     body_t *player = make_player(width, height, position);
     if (player == NULL) {
         return NULL;
     }
-    
-    // Add the player to the scene
     scene_add_body(scene, player);
-    
-    // Attach the sprite image to the player
     asset_make_image_with_body(sprite_path, player);
     
     return player;
@@ -118,10 +70,9 @@ void create_team(scene_t *scene, list_t *team_list, team_id_t team, const char *
         double x = direction * (col * PLAYER_SPACING.x);
         double y = 150 + (PLAYER_SPACING.y * row);
         
-        // Randomize player width for variety
         double width = rand_double(PLAYER_WIDTH.x, PLAYER_WIDTH.y);
         
-        // Create the player with sprite
+       
         body_t *player = create_player_with_sprite(
             scene, 
             width, 
@@ -134,8 +85,7 @@ void create_team(scene_t *scene, list_t *team_list, team_id_t team, const char *
             fprintf(stderr, "Error: Failed to create player %zu for team %d\n", i, team);
             continue;
         }
-        
-        // Create and store player info
+      
         player_info_t *info = malloc(sizeof(player_info_t));
         if (info == NULL) {
             fprintf(stderr, "Error: Failed to allocate player info\n");
