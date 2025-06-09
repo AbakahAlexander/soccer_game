@@ -37,6 +37,7 @@ static const double CATCHABLE_SPEED = 40.0;
 static const double PASS_SEARCH_RADIUS = 1000.0;
 static double GOAL_DELAY_TIMER = 0.0;
 static double GAME_OVER_DELAY = 3.0;
+const double GAME_TIME = 90.0;
 static const double PENALTY_SUCCESS_RATE = 0.10;
 
 // Team configuration constants
@@ -349,8 +350,7 @@ bool emscripten_main(state_t *state)
   {
     if (!state->game_over)
     {
-      // --- 1) Check for 90-second timeout ---
-      if (state->time_elapsed >= 10.0)
+      if (state->time_elapsed >= GAME_TIME)
       {
         state->game_over = true;
         state->stage = GAME_OVER;
